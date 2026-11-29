@@ -1,4 +1,3 @@
-# config.py
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -10,5 +9,7 @@ class Settings(BaseSettings):
 
     bot_token: str
     db_path: str
+    default_timezone: str
+    default_quote_time: str
 
 settings = Settings()
