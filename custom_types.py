@@ -6,7 +6,7 @@ class Quote:
     id: int
     chat_id: int
     quote_number: int
-    text: str
+    quote_text: str
     author: str
     quote_date: str | None
     created_by: int
@@ -17,7 +17,7 @@ class Quote:
             id=row["id"],
             chat_id=row["chat_id"],
             quote_number=row["quote_number"],
-            text=row["text"],
+            quote_text=row["quote_text"],
             author=row["author"],
             quote_date=row["quote_date"],
             created_by=row["created_by"],

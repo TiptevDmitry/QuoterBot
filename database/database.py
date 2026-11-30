@@ -1,4 +1,3 @@
-#from sqlite3 import Row
 from sqlite3 import Row
 from typing import Iterable, Any, AsyncGenerator
 from contextlib import asynccontextmanager
@@ -8,6 +7,7 @@ from aiosqlite import Row, Connection, Cursor
 
 from config import settings
 from custom_types import Quote, ChatSettings
+from constants import TelegramLimits, AppLimits
 
 class Database:
     def __init__(self, db_path: str) -> None:
@@ -71,25 +71,41 @@ class Database:
             await db.execute("PRAGMA journal_mode = WAL")
 
             await db.execute(
-                """
+                f"""
                 CREATE TABLE IF NOT EXISTS chats (
-                    chat_id          INTEGER PRIMARY KEY,
-                    time_zone        TEXT    NOT NULL,
-                    quote_time       TEXT    NOT NULL,
-                    autopost_enabled INTEGER NOT NULL
+                    chat_id             INTEGER PRIMARY KEY
+                                            CONSTRAINT valid_chat_id CHECK (chat_id <> 0),
+                    time_zone           TEXT    NOT NULL
+                                            CONSTRAINT valid_time_zone CHECK (length(trim(time_zone)) BETWEEN 1 AND {int(AppLimits.MAX_TIMEZONE_LENGTH)}),
+                    quote_time          TEXT    NOT NULL
+                                            CONSTRAINT valid_quote_time CHECK (
+                                                length(quote_time) = 5
+                                                AND (quote_time GLOB '[0-1][0-9]:[0-5][0-9]'
+                                                     OR quote_time GLOB '2[0-3]:[0-5][0-9]')
+                                            ),
+                    autopost_enabled    INTEGER NOT NULL
+                                            CONSTRAINT valid_autopost CHECK (autopost_enabled IN (0, 1))
                 )
                 """)
 
             await db.execute(
-                """
+                f"""
                 CREATE TABLE IF NOT EXISTS quotes (
-                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                    chat_id      INTEGER NOT NULL,
-                    quote_number INTEGER NOT NULL,
-                    text         TEXT    NOT NULL,
-                    author       TEXT    NOT NULL,
-                    quote_date   TEXT,
-                    created_by   INTEGER NOT NULL,
+                    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                    chat_id         INTEGER NOT NULL
+                                        CONSTRAINT valid_quote_chat_id CHECK (chat_id <> 0),
+                    quote_number    INTEGER NOT NULL
+                                        CONSTRAINT valid_quote_number CHECK (quote_number > 0),
+                    quote_text      TEXT    NOT NULL
+                                        CONSTRAINT valid_quote_text CHECK (length(trim(quote_text)) BETWEEN 1 AND {int(TelegramLimits.MAX_MESSAGE_LENGTH)}),
+                    author          TEXT    NOT NULL
+                                        CONSTRAINT valid_quote_author CHECK (length(trim(author)) BETWEEN 1 AND {int(TelegramLimits.MAX_AUTHOR_LENGTH)}),
+                    quote_date      TEXT
+                                        CONSTRAINT valid_quote_date CHECK (
+                                        quote_date IS NULL OR length(trim(quote_date)) BETWEEN 1 AND {int(AppLimits.MAX_QUOTE_DATE_LENGTH)}
+                                        ),
+                    created_by      INTEGER NOT NULL
+                                        CONSTRAINT valid_created_by CHECK (created_by > 0),
                     UNIQUE (chat_id, quote_number),
                     FOREIGN KEY (chat_id) REFERENCES chats(chat_id) ON DELETE CASCADE
                 )
@@ -98,10 +114,15 @@ class Database:
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS quote_messages (
-                    chat_id      INTEGER NOT NULL,
-                    message_id   INTEGER NOT NULL,
-                    quote_number INTEGER NOT NULL,
-                    PRIMARY KEY (chat_id, message_id)
+                    chat_id         INTEGER NOT NULL
+                                        CONSTRAINT valid_qm_chat_id CHECK (chat_id <> 0),
+                    message_id      INTEGER NOT NULL
+                                        CONSTRAINT valid_message_id CHECK (message_id > 0),
+                    quote_number    INTEGER NOT NULL
+                                        CONSTRAINT valid_qm_quote_number CHECK (quote_number > 0),
+                    PRIMARY KEY (chat_id, message_id),
+                    FOREIGN KEY (chat_id, quote_number)
+                    REFERENCES quotes(chat_id, quote_number) ON DELETE CASCADE
                 )
                 """)
 
@@ -149,7 +170,7 @@ class Database:
     async def add_quote(
             self,
             chat_id: int,
-            text: str,
+            quote_text: str,
             author: str,
             created_by: int,
             quote_date: str | None = None,
@@ -162,13 +183,13 @@ class Database:
 
                 async with db.execute(
                         """
-                        INSERT INTO quotes (chat_id, quote_number, text, author, created_by, quote_date)
+                        INSERT INTO quotes (chat_id, quote_number, quote_text, author, created_by, quote_date)
                         SELECT ?, COALESCE(MAX(quote_number), 0) + 1, ?, ?, ?, ?
                         FROM quotes
                         WHERE chat_id = ?
                         RETURNING quote_number
                         """,
-                        (chat_id, text, author, created_by, quote_date, chat_id),
+                        (chat_id, quote_text, author, created_by, quote_date, chat_id),
                 ) as cursor:
                     row: Row | None = await cursor.fetchone()
 
@@ -240,16 +261,20 @@ class Database:
 
         return [ChatSettings.from_row(row) for row in rows]
 
-    async def save_quote_message(self, chat_id: int, message_id: int, quote_number: int) -> None:
-        await self._execute(
+    async def save_quote_message(self, chat_id: int, message_id: int, quote_number: int) -> bool:
+        affected: int = await self._execute(
             """
             INSERT INTO quote_messages (chat_id, message_id, quote_number)
-            VALUES (?, ?, ?)
+            SELECT q.chat_id, ?, q.quote_number
+            FROM quotes AS q
+            WHERE q.chat_id = ? AND q.quote_number = ?
             ON CONFLICT(chat_id, message_id) DO UPDATE SET
                 quote_number = excluded.quote_number
             """,
-            (chat_id, message_id, quote_number),
+            (message_id, chat_id, quote_number),
         )
+
+        return affected > 0
 
     async def get_quote_number_by_message(self, chat_id: int, message_id: int) -> int | None:
         row: Row | None = await self._fetch_one(
