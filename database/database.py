@@ -98,8 +98,10 @@ class Database:
                                         CONSTRAINT valid_quote_number CHECK (quote_number > 0),
                     quote_text      TEXT    NOT NULL
                                         CONSTRAINT valid_quote_text CHECK (length(trim(quote_text)) BETWEEN 1 AND {int(TelegramLimits.MAX_MESSAGE_LENGTH)}),
-                    author          TEXT    NOT NULL
-                                        CONSTRAINT valid_quote_author CHECK (length(trim(author)) BETWEEN 1 AND {int(TelegramLimits.MAX_AUTHOR_LENGTH)}),
+                    author_name     TEXT    NOT NULL
+                                        CONSTRAINT valid_quote_author_name CHECK (length(trim(author_name)) BETWEEN 1 AND {int(TelegramLimits.MAX_AUTHOR_LENGTH)}),
+                    author_id       INTEGER
+                                        CONSTRAINT valid_quote_author_id CHECK (author_id IS NULL OR author_id > 0),
                     quote_date      TEXT
                                         CONSTRAINT valid_quote_date CHECK (
                                         quote_date IS NULL OR length(trim(quote_date)) BETWEEN 1 AND {int(AppLimits.MAX_QUOTE_DATE_LENGTH)}
@@ -171,7 +173,8 @@ class Database:
             self,
             chat_id: int,
             quote_text: str,
-            author: str,
+            author_name: str,
+            author_id: int,
             created_by: int,
             quote_date: str | None = None,
     ) -> int:
@@ -183,13 +186,13 @@ class Database:
 
                 async with db.execute(
                         """
-                        INSERT INTO quotes (chat_id, quote_number, quote_text, author, created_by, quote_date)
+                        INSERT INTO quotes (chat_id, quote_number, quote_text, author_name, author_id, created_by, quote_date)
                         SELECT ?, COALESCE(MAX(quote_number), 0) + 1, ?, ?, ?, ?
                         FROM quotes
                         WHERE chat_id = ?
                         RETURNING quote_number
                         """,
-                        (chat_id, quote_text, author, created_by, quote_date, chat_id),
+                        (chat_id, quote_text, author_name, author_id, created_by, quote_date, chat_id),
                 ) as cursor:
                     row: Row | None = await cursor.fetchone()
 
