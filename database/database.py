@@ -97,7 +97,7 @@ class Database:
                     quote_number    INTEGER NOT NULL
                                         CONSTRAINT valid_quote_number CHECK (quote_number > 0),
                     quote_text      TEXT    NOT NULL
-                                        CONSTRAINT valid_quote_text CHECK (length(trim(quote_text)) BETWEEN 1 AND {int(TelegramLimits.MAX_MESSAGE_LENGTH)}),
+                                        CONSTRAINT valid_quote_text CHECK (length(trim(quote_text)) BETWEEN 1 AND {int(AppLimits.MAX_QUOTE_TEXT_LENGTH)}),
                     author_name     TEXT    NOT NULL
                                         CONSTRAINT valid_quote_author_name CHECK (length(trim(author_name)) BETWEEN 1 AND {int(TelegramLimits.MAX_AUTHOR_LENGTH)}),
                     author_id       INTEGER
