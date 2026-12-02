@@ -6,7 +6,7 @@ import aiosqlite
 from aiosqlite import Row, Connection, Cursor
 
 from config import settings
-from custom_types import Quote, ChatSettings
+from models import Quote, ChatSettings
 from constants import TelegramLimits, AppLimits
 
 
@@ -188,7 +188,7 @@ class Database:
                 async with db.execute(
                         """
                         INSERT INTO quotes (chat_id, quote_number, quote_text, author_name, author_id, created_by, quote_date)
-                        SELECT ?, COALESCE(MAX(quote_number), 0) + 1, ?, ?, ?, ?
+                        SELECT ?, COALESCE(MAX(quote_number), 0) + 1, ?, ?, ?, ?, ?
                         FROM quotes
                         WHERE chat_id = ?
                         RETURNING quote_number
