@@ -12,7 +12,7 @@ from constants import AppLimits, TelegramLimits
 class Quote(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    id: int
+    id: int = Field(gt=0)
     chat_id: int
     quote_number: int = Field(gt=0)
     quote_text: str
