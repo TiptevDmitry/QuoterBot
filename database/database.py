@@ -9,6 +9,7 @@ from config import settings
 from custom_types import Quote, ChatSettings
 from constants import TelegramLimits, AppLimits
 
+
 class Database:
     def __init__(self, db_path: str) -> None:
         self.db_path: str = db_path

@@ -1,10 +1,15 @@
+import logging
+
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
 
 from database import Database
 
+log = logging.getLogger(__name__)
+
 router: Router = Router(name="quote")
+
 
 def _split_command_args(args: str) -> tuple[str, str]:
     if not args:
@@ -14,16 +19,17 @@ def _split_command_args(args: str) -> tuple[str, str]:
 
     return parts[0], (parts[1].strip() if len(parts) > 1 else "")
 
+
 @router.message(Command("цитата", ignore_case=True))
-async def command_quote(message: Message, command: CommandObject, db: Database)-> None:
+async def command_quote(message: Message, command: CommandObject, db: Database) -> None:
     if not message.from_user or not message.chat:
         return
 
-    #service: QuotesService = QuotesService(db)
+    # service: QuotesService = QuotesService(db)
     service = 1
 
-    raw_args : str = (command.args  or "").strip()
-    command_arg, command_tail  = _split_command_args(raw_args )
+    raw_args: str = (command.args or "").strip()
+    command_arg, command_tail = _split_command_args(raw_args)
     command_arg_lower: str = command_arg.lower()
 
     """if raw_args:
@@ -46,7 +52,7 @@ async def command_quote(message: Message, command: CommandObject, db: Database)-
             await _handle_set_autopost_time(message, day_tail, service)
         # /цитата дня автопост <вкл/выкл>
         elif day_arg_lower == "автопост":
-            await _handle_set_autopost_enabled(message, day_tail, service) #
+            await _handle_set_autopost_enabled(message, day_tail, service)  #
         # /цитата дня
         else:
             await _handle_show_quote_of_day(message, service)
@@ -76,47 +82,57 @@ async def command_quote(message: Message, command: CommandObject, db: Database)-
     else:
         await _handle_help(message)
 
+
 async def _handle_list_quotes(message: Message, service: """QuotesService"""):
-    await message.answer(f"_handle_list_quotes")
+    log.debug("_handle_list_quotes")
     pass
+
 
 async def _handle_set_autopost_time(message: Message, message_text: str, service: """QuotesService"""):
-    await message.answer(f"_handle_set_autopost_time {message_text}")
+    log.debug("_handle_set_autopost_time %s", message_text)
     pass
+
 
 async def _handle_set_autopost_enabled(message: Message, message_text: str, service: """QuotesService"""):
-    await message.answer(f"_handle_set_autopost_enabled {message_text}")
+    log.debug("_handle_set_autopost_enabled %s", message_text)
     pass
+
 
 async def _handle_show_quote_of_day(message: Message, service: """QuotesService"""):
-    await message.answer(f"_handle_show_quote_of_day")
+    log.debug("_handle_show_quote_of_day")
     pass
+
 
 async def _handle_set_quote_date_by_reply(message: Message, message_text: str, service: """QuotesService"""):
-    await message.answer(f"_handle_set_quote_date_by_reply {message_text}")
+    log.debug("_handle_set_quote_date_by_reply %s", message_text)
     pass
+
 
 async def _handle_set_quote_date(message: Message, message_text: str, service: """QuotesService"""):
-    await message.answer(f"_handle_set_quote_date {message_text}")
+    log.debug("_handle_set_quote_date %s", message_text)
     pass
+
 
 async def _handle_delete_quote_by_reply(message: Message, message_text: str, service: """QuotesService"""):
-    await message.answer(f"_handle_delete_quote_by_reply {message_text}")
+    log.debug("_handle_delete_quote_by_reply %s", message_text)
     pass
+
 
 async def _handle_delete_quote(message: Message, message_text: str, service: """QuotesService"""):
-    await message.answer(f"_handle_delete_quote {message_text}")
+    log.debug("_handle_delete_quote %s", message_text)
     pass
+
 
 async def _handle_add_quote_from_reply(message: Message, service: """QuotesService"""):
-    await message.answer(f"_handle_add_quote_from_reply")
+    log.debug("_handle_add_quote_from_reply")
     pass
+
 
 async def _handle_add_quote(message: Message, message_text: str, service: """QuotesService"""):
-    await message.answer(f"_handle_add_quote {message_text}")
+    log.debug("_handle_add_quote %s", message_text)
     pass
+
 
 async def _handle_help(message: Message):
-    await message.answer(f"_handle_help")
+    log.debug("_handle_help")
     pass
-

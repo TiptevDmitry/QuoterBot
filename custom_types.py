@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 import aiosqlite
 
+
 @dataclass(frozen=True, slots=True)
 class Quote:
     id: int
@@ -24,6 +25,7 @@ class Quote:
             quote_date=row["quote_date"],
             created_by=row["created_by"],
         )
+
 
 @dataclass(frozen=True, slots=True)
 class ChatSettings:
