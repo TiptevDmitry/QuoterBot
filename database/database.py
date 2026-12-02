@@ -172,28 +172,24 @@ class Database:
 
     async def add_quote(
             self,
-            chat_id: int,
-            quote_text: str,
-            author_name: str,
-            author_id: int,
-            created_by: int,
-            quote_date: str | None = None,
+            quote: Quote
     ) -> int:
         async with self._connect() as db:
             try:
                 await db.execute("BEGIN IMMEDIATE")
 
-                await self._register_chat(db, chat_id)
+                await self._register_chat(db, quote.chat_id)
 
                 async with db.execute(
                         """
-                        INSERT INTO quotes (chat_id, quote_number, quote_text, author_name, author_id, created_by, quote_date)
+                        INSERT INTO quotes (chat_id, quote_number, quote_text, author_id, author_name, created_by, quote_date)
                         SELECT ?, COALESCE(MAX(quote_number), 0) + 1, ?, ?, ?, ?, ?
                         FROM quotes
                         WHERE chat_id = ?
                         RETURNING quote_number
                         """,
-                        (chat_id, quote_text, author_name, author_id, created_by, quote_date, chat_id),
+                        (quote.chat_id, quote.quote_text, quote.author_id, quote.author_name, quote.created_by,
+                         quote.quote_date, quote.chat_id),
                 ) as cursor:
                     row: Row | None = await cursor.fetchone()
 

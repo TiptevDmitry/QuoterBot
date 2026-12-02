@@ -3,8 +3,12 @@ import logging
 from aiogram import Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import Message
+from pydantic import ValidationError
 
+from constants import TelegramLimits
 from database import Database
+from models import Quote, ChatSettings
+from services.quotes_service import QuotesService
 
 log = logging.getLogger(__name__)
 
@@ -25,19 +29,11 @@ async def command_quote(message: Message, command: CommandObject, db: Database) 
     if not message.from_user or not message.chat:
         return
 
-    # service: QuotesService = QuotesService(db)
-    service = 1
+    service: QuotesService = QuotesService(db)
 
     raw_args: str = (command.args or "").strip()
     command_arg, command_tail = _split_command_args(raw_args)
     command_arg_lower: str = command_arg.lower()
-
-    """if raw_args:
-        await message.reply(raw_args)
-    if command_arg:
-        await message.reply(command_arg)
-    if command_tail:
-        await message.reply(command_tail)"""
 
     # /цитата список
     if command_arg_lower == "список":
@@ -83,56 +79,113 @@ async def command_quote(message: Message, command: CommandObject, db: Database) 
         await _handle_help(message)
 
 
-async def _handle_list_quotes(message: Message, service: """QuotesService"""):
+def _resolve_author(message: Message) -> tuple[int | None, str]:
+    target: Message = message.reply_to_message or message
+
+    if target.from_user is not None:
+        name: str = target.from_user.full_name.strip() or target.from_user.username or "Unknown"
+
+        return target.from_user.id, name[: int(TelegramLimits.MAX_AUTHOR_LENGTH)]
+
+    if target.sender_chat is not None and target.sender_chat.title:
+        return None, target.sender_chat.title[: int(TelegramLimits.MAX_AUTHOR_LENGTH)]
+
+    if message.from_user is not None:
+        name: str = message.from_user.full_name.strip() or message.from_user.username or "Unknown"
+
+        return None, name[: int(TelegramLimits.MAX_AUTHOR_LENGTH)]
+
+    return None, "Unknown"
+
+
+async def _handle_list_quotes(message: Message, service: QuotesService):
     log.debug("_handle_list_quotes")
     pass
 
 
-async def _handle_set_autopost_time(message: Message, message_text: str, service: """QuotesService"""):
+async def _handle_set_autopost_time(message: Message, message_text: str, service: QuotesService):
     log.debug("_handle_set_autopost_time %s", message_text)
     pass
 
 
-async def _handle_set_autopost_enabled(message: Message, message_text: str, service: """QuotesService"""):
+async def _handle_set_autopost_enabled(message: Message, message_text: str, service: QuotesService):
     log.debug("_handle_set_autopost_enabled %s", message_text)
     pass
 
 
-async def _handle_show_quote_of_day(message: Message, service: """QuotesService"""):
+async def _handle_show_quote_of_day(message: Message, service: QuotesService):
     log.debug("_handle_show_quote_of_day")
     pass
 
 
-async def _handle_set_quote_date_by_reply(message: Message, message_text: str, service: """QuotesService"""):
+async def _handle_set_quote_date_by_reply(message: Message, message_text: str, service: QuotesService):
     log.debug("_handle_set_quote_date_by_reply %s", message_text)
     pass
 
 
-async def _handle_set_quote_date(message: Message, message_text: str, service: """QuotesService"""):
+async def _handle_set_quote_date(message: Message, message_text: str, service: QuotesService):
     log.debug("_handle_set_quote_date %s", message_text)
     pass
 
 
-async def _handle_delete_quote_by_reply(message: Message, message_text: str, service: """QuotesService"""):
+async def _handle_delete_quote_by_reply(message: Message, message_text: str, service: QuotesService):
     log.debug("_handle_delete_quote_by_reply %s", message_text)
     pass
 
 
-async def _handle_delete_quote(message: Message, message_text: str, service: """QuotesService"""):
+async def _handle_delete_quote(message: Message, message_text: str, service: QuotesService):
     log.debug("_handle_delete_quote %s", message_text)
     pass
 
 
-async def _handle_add_quote_from_reply(message: Message, service: """QuotesService"""):
+async def _handle_add_quote_from_reply(message: Message, service: QuotesService):
     log.debug("_handle_add_quote_from_reply")
     pass
 
 
-async def _handle_add_quote(message: Message, message_text: str, service: """QuotesService"""):
+async def _handle_add_quote(message: Message, message_text: str, service: QuotesService):
     log.debug("_handle_add_quote %s", message_text)
-    pass
+
+    if message.from_user is None:
+        log.warning("Cannot determine created_by: message.from_user is None in chat %s", message.chat.id)
+        await message.answer(
+            "Не удалось определить автора: сообщение отправлено анонимно или от имени канала. Сохранить цитату невозможно")
+
+        return
+
+    target: Message = message.reply_to_message or message
+    author_id, author_name = _resolve_author(message)
+    quote_date: str = target.date.strftime("%d-%m-%Y %H:%M")
+
+    try:
+        quote: Quote = Quote(
+            id=None,
+            chat_id=message.chat.id,
+            quote_number=None,
+            quote_text=message_text,
+            author_id=author_id,
+            author_name=author_name,
+            quote_date=quote_date,
+            created_by=message.from_user.id,
+        )
+    except ValidationError as e:
+        log.warning(
+            "Quote validation failed in chat %s: %s",
+            message.chat.id,
+            e.errors(),
+        )
+
+        # await message.answer(message_to_user_from_error(e))
+
+        return
+
+    await service.add_quote(quote)
+
+    await message.answer("Цитата сохранена")
 
 
 async def _handle_help(message: Message):
     log.debug("_handle_help")
+
+    await message.answer("help")
     pass
