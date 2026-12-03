@@ -6,6 +6,7 @@ from aiogram import Bot, Dispatcher
 from database import Database
 from bot.handlers import quote_router
 from configure_logging import configure_logging
+from services.quotes_service import QuotesService
 
 configure_logging(level=logging.DEBUG)
 
@@ -24,6 +25,7 @@ async def main() -> None:
     dp: Dispatcher = Dispatcher()
 
     dp["db"] = db
+    dp["service"] = QuotesService(db)
     dp.include_router(quote_router)
 
     try:
