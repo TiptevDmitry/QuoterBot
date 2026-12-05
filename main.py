@@ -6,7 +6,7 @@ from aiogram import Bot, Dispatcher
 from database import Database
 from bot.handlers import quote_router
 from configure_logging import configure_logging
-from services.quotes_service import QuotesService
+from bot.services.quotes_service import QuotesService
 
 configure_logging(level=logging.DEBUG)
 

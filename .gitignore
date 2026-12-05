@@ -9,7 +9,6 @@ env/
 *.db
 *.sqlite
 *.sqlite3
-data/
 
 .idea/
 
@@ -26,3 +25,6 @@ wheels/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+data/
+QuoterBot.txt

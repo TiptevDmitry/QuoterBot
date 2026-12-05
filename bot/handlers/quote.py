@@ -8,10 +8,12 @@ from pydantic import ValidationError
 
 from constants import TelegramLimits
 from database import Database
-from models import Quote, ChatSettings
+from exceptions import TypeValidationError
+from models import Quote, ChatId
 from services.quotes_service import QuotesService
 from bot import texts
-from exceptions import NotIdentifyAuthorError
+
+import validators
 
 log = logging.getLogger(__name__)
 
@@ -37,10 +39,13 @@ def _resolve_author(message: Message) -> tuple[int | None, str]:
     return None, "Unknown"
 
 
-class SubcommandMatcher(BaseFilter):
-    def __init__(self, *subcommands: str, must_contain_text: bool) -> None:
-        self.subcommands: tuple[str, ...] = tuple(word.lower() for word in subcommands)
-        self.must_contain_text: bool = must_contain_text
+class Subcommand(BaseFilter):
+    def __init__(self, *subcommands: str) -> None:
+        normalized: tuple[str, ...] = tuple(s.strip().lower() for s in subcommands)
+
+        assert all(len(s.split()) == 1 for s in normalized), "Subcommand expects one word per argument."
+
+        self.subcommands: tuple[str, ...] = normalized
 
     async def __call__(self, message: Message, command: CommandObject) -> bool | dict[str, str]:
         rest: str = command.args or ""
@@ -53,175 +58,237 @@ class SubcommandMatcher(BaseFilter):
 
             rest = parts[1] if len(parts) > 1 else ""
 
-        if self.must_contain_text and not rest.strip():
-            return False
-
-        return {"quote_text": rest}
+        return {"raw_args": rest}
 
 
-@router.message(Command("цитата", ignore_case=True), F.reply_to_message)
-async def _handle_add_quote_from_reply(message: Message, service: QuotesService) -> None:
-    reply: Message | None = message.reply_to_message
-    quote_text: str = reply.text if reply and reply.text else ""
-
-    log.debug("_handle_add_quote_from_reply: %s", quote_text)
-
-    if message.from_user is None:
-        log.warning("Cannot determine created_by: message.from_user is None in chat %s", message.chat.id)
-        raise NotIdentifyAuthorError
-
-    target: Message = message.reply_to_message or message
-    author_id, author_name = _resolve_author(message)
-    quote_date: str = target.date.strftime("%d-%m-%Y %H:%M")
-
-    quote_number: int = await service.add_quote(
-        chat_id=message.chat.id,
-        quote_text=quote_text,
-        author_id=author_id,
-        author_name=author_name,
-        quote_date=quote_date,
-        created_by=message.from_user.id,
-    )
-
-    await message.answer(texts.quote_saved(quote_number))
-
-    log.debug("_handle_add_quote_from_reply: %s\ncompleted", quote_text)
+"""""""""""""""""""""""""""
+    Commands
+"""""""""""""""""""""""""""
 
 
-@router.message(Command("цитата", ignore_case=True), SubcommandMatcher(must_contain_text=True))
-async def _handle_add_quote(message: Message, quote_text: str, service: QuotesService) -> None:
-    log.debug("_handle_add_quote: %s", quote_text)
+@router.message(Command("цитата", ignore_case=True), Subcommand("список"))
+async def _list_quotes(message: Message, raw_args: str, service: QuotesService) -> None:
+    log.debug("raw_args = %s", raw_args)
 
-    if message.from_user is None:
-        log.warning("Cannot determine created_by: message.from_user is None in chat %s", message.chat.id)
-        raise NotIdentifyAuthorError
 
-    target: Message = message.reply_to_message or message
-    author_id, author_name = _resolve_author(message)
-    quote_date: str = target.date.strftime("%d-%m-%Y %H:%M")
+@router.message(Command("цитата", ignore_case=True), Subcommand("дня", "время"))
+async def _day_time(message: Message, raw_args: str, service: QuotesService) -> None:
+    log.debug("raw_args = %s", raw_args)
 
-    quote_number: int = await service.add_quote(
-        chat_id=message.chat.id,
-        quote_text=quote_text,
-        author_id=author_id,
-        author_name=author_name,
-        quote_date=quote_date,
-        created_by=message.from_user.id,
-    )
 
-    await message.answer(texts.quote_saved(quote_number))
+@router.message(Command("цитата", ignore_case=True), Subcommand("дня", "автопост"))
+async def _day_autopost(message: Message, raw_args: str, service: QuotesService) -> None:
+    log.debug("raw_args = %s", raw_args)
 
-    log.debug("_handle_add_quote: %s\ncompleted", quote_text)
+    chat_id: int = message.chat.id
+    enabled: bool
 
-    @router.message(Command("цитата", ignore_case=True))
-    async def _handle_help(message: Message) -> None:
-        log.debug("_handle_help")
+    if not raw_args:
+        await message.answer(texts.RequiredParameterMissing)
+        return
 
+    arg: str = raw_args.strip().lower()
+
+    if arg in texts.EnabledText:
+        enabled = True
+    elif arg in texts.DisabledText:
+        enabled = False
+    else:
+        await message.answer(texts.ParameterMustBeEnabledOrDisabledText)
+        return
+
+    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
+
+    await service.set_chat_autopost(chat_id, enabled)
+
+    await message.answer(texts.AutopostEnabled if enabled else texts.DisabledEnabled)
+
+
+@router.message(Command("цитата", ignore_case=True), Subcommand("дня"))
+async def _day(message: Message, raw_args: str, service: QuotesService) -> None:
+    log.debug("raw_args = %s", raw_args)
+
+    if (quote := await service.get_random_quote(message.chat.id)) is not None:
+        await message.answer(quote.quote_text)
+    else:
+        await message.answer(texts.NoQuotes)
+
+    log.debug("completed")
+
+
+@router.message(Command("цитата", ignore_case=True), Subcommand("дата"))
+async def _date(message: Message, raw_args: str, service: QuotesService) -> None:
+    log.debug("raw_args = %s", raw_args)
+
+    chat_id: int = message.chat.id
+    quote_number: int
+    new_date: str
+    args: list[str] = raw_args.split(maxsplit=2)
+
+    if not args:
+        await message.answer(texts.RequiredParameterMissing)
+        return
+    elif message.reply_to_message is not None:
+        target: Message = message.reply_to_message
+
+        if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
+                                                                                 target.message_id)) is not None:
+            quote_number = quote_number_by_message
+
+            new_date = args[0]
+        else:
+            await message.answer(texts.ReplyIsNotQuote)
+            return
+    elif len(args) >= 2:
+        if not args[0].isdigit():
+            await message.answer(texts.ParameterMustBePositiveInt)
+            return
+
+        quote_number = int(args[0])
+
+        new_date = args[1]
+    else:
+        await message.answer(texts.RequiredParameterMissing)
+        return
+
+    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
+
+    if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
+
+    if (error := validators.quote_date_validator(new_date)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
+
+    await service.update_quote_date(chat_id, quote_number, new_date)
+
+    log.debug("completed, new_date = %s", new_date)
+
+
+@router.message(Command("цитата", ignore_case=True), Subcommand("удалить"))
+async def _delete(message: Message, raw_args: str, service: QuotesService) -> None:
+    log.debug("raw_args = %s", raw_args)
+
+    target: Message
+    quote_number: int
+
+    if message.reply_to_message is not None:
+        target = message.reply_to_message
+
+        if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
+                                                                                 target.message_id)) is not None:
+            quote_number = quote_number_by_message
+        else:
+            await message.answer(texts.ReplyIsNotQuote)
+            return
+    elif raw_args.strip():
+        target = message
+
+        if not raw_args.isdigit():
+            await message.answer(texts.ParameterMustBePositiveInt)
+            return
+
+        quote_number = int(raw_args)
+    else:
+        await message.answer(texts.RequiredParameterMissing)
+        return
+
+    chat_id: int = target.chat.id
+
+    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
+
+    if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
+
+    if (deleted := await service.delete_quote(chat_id, quote_number)) is True:
+        await message.answer(texts.QuoteDelete, reply_to_message_id=message.message_id)
+    else:
+        await message.answer(texts.QuoteNotDelete, reply_to_message_id=message.message_id)
+
+    log.debug("completed, deleted = %s", deleted)
+
+
+@router.message(Command("цитата", ignore_case=True), Subcommand())
+async def _fallback(message: Message, raw_args: str, service: QuotesService) -> None:
+    log.debug("raw_args = %s", raw_args)
+
+    target: Message
+    quote_text: str
+
+    if message.reply_to_message is not None:
+        target = message.reply_to_message
+        quote_text = (target.text or target.caption or "").strip()
+    elif raw_args.strip():
+        target = message
+        quote_text = raw_args.strip()
+    else:
         await message.answer(texts.HELP)
+        return
 
-        log.debug("_handle_help\ncompleted")
+    if message.from_user is None:
+        await message.answer(texts.NotIdentifyAuthorError)
+        return
 
+    chat_id: int = message.chat.id
+    author_id, author_name = _resolve_author(message)
+    quote_date: str = target.date.strftime("%d-%m-%Y %H:%M")
+    created_by: int = message.from_user.id
 
-# def _split_command_args(args: str) -> tuple[str, str]:
-#    if not args:
-#        return "", ""
-#
-#    parts: list[str] = args.split(maxsplit=1)
-#
-#    return parts[0], (parts[1].strip() if len(parts) > 1 else "")
+    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
 
-#     @router.message(Command("цитата", ignore_case=True))
-#     async def command_quote(message: Message, command: CommandObject, db: Database) -> None:
-#        if not message.from_user or not message.chat:
-#            return
-#
-#        service: QuotesService = QuotesService(db)
-#
-#
-#
-#    raw_args: str = (command.args or "").strip()
-#    command_arg, command_tail = _split_command_args(raw_args)
-#    command_arg_lower: str = command_arg.lower()
-#
-#    # /цитата список
-#    if command_arg_lower == "список":
-#        await _handle_list_quotes(message, service)
-#    # /цитата дня ...
-#    elif command_arg_lower == "дня":
-#        day_arg, day_tail = _split_command_args(command_tail)
-#        day_arg_lower = day_arg.lower()
-#
-#        # /цитата дня время <часовой пояс> <время>
-#        if day_arg_lower == "время":
-#            await _handle_set_autopost_time(message, day_tail, service)
-#        # /цитата дня автопост <вкл/выкл>
-#        elif day_arg_lower == "автопост":
-#            await _handle_set_autopost_enabled(message, day_tail, service)  #
-#        # /цитата дня
-#        else:
-#            await _handle_show_quote_of_day(message, service)
-#    # /цитата дата ...
-#    elif command_arg_lower == "дата":
-#        # /цитата дата <новая дата> + реплай
-#        if message.reply_to_message is not None:
-#            await _handle_set_quote_date_by_reply(message, command_tail, service)
-#        # /цитата дата <номер> <новая дата>
-#        else:
-#            await _handle_set_quote_date(message, command_tail, service)
-#    # /цитата удалить ...
-#    elif command_arg_lower == "удалить":
-#        # /цитата удалить + реплай
-#        if message.reply_to_message is not None:
-#            await _handle_delete_quote_by_reply(message, command_tail, service)
-#        # /цитата удалить <номер>
-#        else:
-#            await _handle_delete_quote(message, command_tail, service)
-#    # /цитата + реплай
-#    elif message.reply_to_message is not None:
-#        await _handle_add_quote_from_reply(message, service)
-#    # /цитата <текст>
-#    # elif raw_args:
-#    #    await _handle_add_quote(message, raw_args, service)
-#    # /цитата
-#    else:
-#        await _handle_help(message)
+    if (error := validators.quote_text_validator(quote_text)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
 
+    if (error := validators.author_id_validator(author_id)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
 
-async def _handle_list_quotes(message: Message, service: QuotesService):
-    log.debug("_handle_list_quotes")
-    pass
+    if (error := validators.author_name_validator(author_name)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
 
+    if (error := validators.quote_date_validator(quote_date)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
 
-async def _handle_set_autopost_time(message: Message, message_text: str, service: QuotesService):
-    log.debug("_handle_set_autopost_time %s", message_text)
-    pass
+    if (error := validators.created_by_validator(created_by)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.info("type_validation_error: %s", error.name)
+        return
 
+    quote_number: int = await service.add_quote(
+        chat_id=chat_id,
+        quote_text=quote_text,
+        author_id=author_id,
+        author_name=author_name,
+        quote_date=quote_date,
+        created_by=created_by,
+    )
 
-async def _handle_set_autopost_enabled(message: Message, message_text: str, service: QuotesService):
-    log.debug("_handle_set_autopost_enabled %s", message_text)
-    pass
+    await service.save_quote_message(chat_id, target.message_id, quote_number)
 
+    await message.answer(texts.quote_saved(quote_number), reply_to_message_id=message.message_id)
 
-async def _handle_show_quote_of_day(message: Message, service: QuotesService):
-    log.debug("_handle_show_quote_of_day")
-    pass
-
-
-async def _handle_set_quote_date_by_reply(message: Message, message_text: str, service: QuotesService):
-    log.debug("_handle_set_quote_date_by_reply %s", message_text)
-    pass
-
-
-async def _handle_set_quote_date(message: Message, message_text: str, service: QuotesService):
-    log.debug("_handle_set_quote_date %s", message_text)
-    pass
-
-
-async def _handle_delete_quote_by_reply(message: Message, message_text: str, service: QuotesService):
-    log.debug("_handle_delete_quote_by_reply %s", message_text)
-    pass
-
-
-async def _handle_delete_quote(message: Message, message_text: str, service: QuotesService):
-    log.debug("_handle_delete_quote %s", message_text)
-    pass
+    log.debug("completed, quote_number = %s", quote_number)
