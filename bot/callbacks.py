@@ -1,0 +1,45 @@
+from aiogram import Router
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CallbackQuery
+
+from bot import texts
+from bot.callback_data import QuotesPageCallbackData
+from bot.keyboards import quotes_list_keyboard
+from bot.services.quotes_service import QuotesService
+
+router: Router = Router(name="callbacks")
+
+
+@router.callback_query(QuotesPageCallbackData.filter())
+async def _quotes_page_callback(
+        callback: CallbackQuery,
+        callback_data: QuotesPageCallbackData,
+        service: QuotesService,
+) -> None:
+    if callback.message is None:
+        await callback.answer()
+        return
+
+    chat_id: int = callback.message.chat.id
+
+    quotes, page, total_pages = await service.get_quotes_page_info(chat_id, callback_data.page)
+
+    if not quotes:
+        await callback.answer(texts.QUOTES_LIST_EMPTY, show_alert=True)
+        return
+
+    quotes_numbers: list[int] = [quote.quote_number for quote in quotes]
+    quotes_texts: list[str] = [quote.quote_text for quote in quotes]
+    quotes_authors_names: list[str] = [quote.author_name for quote in quotes]
+    quotes_dates: list[str] = [quote.quote_date if quote.quote_date else "" for quote in quotes]
+
+    text = texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates, page, total_pages)
+
+    try:
+        await callback.message.edit_text(text, reply_markup=quotes_list_keyboard(page, total_pages))
+    except TelegramBadRequest as e:
+
+        if "message is not modified" not in str(e):
+            raise
+
+    await callback.answer()

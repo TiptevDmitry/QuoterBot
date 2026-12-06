@@ -27,3 +27,11 @@ def quote_date_validator(quote_date: str) -> TypeValidationError:
 
 def created_by_validator(created_by: int) -> TypeValidationError:
     return TypeValidationError.Valid
+
+
+def time_zone_validator(time_zone: str) -> TypeValidationError:
+    return TypeValidationError.Valid
+
+
+def quote_time_validator(quote_time: str) -> TypeValidationError:
+    return TypeValidationError.Valid

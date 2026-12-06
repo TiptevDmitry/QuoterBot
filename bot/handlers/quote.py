@@ -1,19 +1,15 @@
 import logging
-from typing import LiteralString
 
-from aiogram import Router, F
+from aiogram import Router
 from aiogram.filters import Command, CommandObject, BaseFilter
 from aiogram.types import Message
-from pydantic import ValidationError
-
-from constants import TelegramLimits
-from database import Database
-from exceptions import TypeValidationError
-from models import Quote, ChatId
-from services.quotes_service import QuotesService
-from bot import texts
 
 import validators
+from bot import texts
+from bot.keyboards import quotes_list_keyboard
+from constants import TelegramLimits
+from exceptions import TypeValidationError
+from services.quotes_service import QuotesService
 
 log = logging.getLogger(__name__)
 
@@ -70,10 +66,61 @@ class Subcommand(BaseFilter):
 async def _list_quotes(message: Message, raw_args: str, service: QuotesService) -> None:
     log.debug("raw_args = %s", raw_args)
 
+    chat_id: int = message.chat.id
+    page: int = 1
+
+    if raw_args.strip():
+        if not raw_args.strip().isdigit():
+            await message.answer(texts.ParameterMustBePositiveInt)
+            return
+
+        page = int(raw_args.strip())
+
+    quotes, page, total_pages = await service.get_quotes_page_info(chat_id, page)
+
+    if not quotes:
+        await message.answer(texts.QUOTES_LIST_EMPTY)
+        return
+
+    quotes_numbers: list[int] = [quote.quote_number for quote in quotes]
+    quotes_texts: list[str] = [quote.quote_text for quote in quotes]
+    quotes_authors_names: list[str] = [quote.author_name for quote in quotes]
+    quotes_dates: list[str] = [quote.quote_date if quote.quote_date else "" for quote in quotes]
+
+    await message.answer(
+        texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates, page, total_pages),
+        reply_markup=quotes_list_keyboard(page, total_pages))
+
+    log.debug("completed")
+
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня", "время"))
 async def _day_time(message: Message, raw_args: str, service: QuotesService) -> None:
     log.debug("raw_args = %s", raw_args)
+
+    chat_id: int = message.chat.id
+    args: list[str] = raw_args.split(maxsplit=2)
+
+    if len(args) < 2:
+        await message.answer(texts.RequiredParameterMissing)
+        return
+
+    time_zone: str = args[0]
+    quote_time: str = args[1]
+
+    if (error := validators.time_zone_validator(time_zone)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.debug("type_validation_error: %s", error.name)
+        return
+
+    if (error := validators.quote_time_validator(quote_time)) is not TypeValidationError.Valid:
+        await message.answer(texts.bot_error_to_message_text(error))
+        log.debug("type_validation_error: %s", error.name)
+        return
+
+    await service.set_chat_schedule(chat_id, time_zone, quote_time)
+
+    await message.answer(texts.AutopostTimeSet, reply_to_message_id=message.message_id)
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня", "автопост"))
@@ -97,14 +144,10 @@ async def _day_autopost(message: Message, raw_args: str, service: QuotesService)
         await message.answer(texts.ParameterMustBeEnabledOrDisabledText)
         return
 
-    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
-        await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
-        return
-
     await service.set_chat_autopost(chat_id, enabled)
 
-    await message.answer(texts.AutopostEnabled if enabled else texts.DisabledEnabled)
+    await message.answer(texts.AutopostEnabled if enabled else texts.DisabledEnabled,
+                         reply_to_message_id=message.message_id)
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня"))
@@ -154,22 +197,19 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
         await message.answer(texts.RequiredParameterMissing)
         return
 
-    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
-        await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
-        return
-
     if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     if (error := validators.quote_date_validator(new_date)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     await service.update_quote_date(chat_id, quote_number, new_date)
+
+    await message.answer(texts.QuoteDateSet, reply_to_message_id=message.message_id)
 
     log.debug("completed, new_date = %s", new_date)
 
@@ -204,14 +244,9 @@ async def _delete(message: Message, raw_args: str, service: QuotesService) -> No
 
     chat_id: int = target.chat.id
 
-    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
-        await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
-        return
-
     if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     if (deleted := await service.delete_quote(chat_id, quote_number)) is True:
@@ -248,34 +283,29 @@ async def _fallback(message: Message, raw_args: str, service: QuotesService) -> 
     quote_date: str = target.date.strftime("%d-%m-%Y %H:%M")
     created_by: int = message.from_user.id
 
-    if (error := validators.chat_id_validator(chat_id)) is not TypeValidationError.Valid:
-        await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
-        return
-
     if (error := validators.quote_text_validator(quote_text)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     if (error := validators.author_id_validator(author_id)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     if (error := validators.author_name_validator(author_name)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     if (error := validators.quote_date_validator(quote_date)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     if (error := validators.created_by_validator(created_by)) is not TypeValidationError.Valid:
         await message.answer(texts.bot_error_to_message_text(error))
-        log.info("type_validation_error: %s", error.name)
+        log.debug("type_validation_error: %s", error.name)
         return
 
     quote_number: int = await service.add_quote(

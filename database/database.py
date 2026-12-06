@@ -1,13 +1,12 @@
-from sqlite3 import Row
-from typing import Iterable, Any, AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Iterable, Any, AsyncGenerator
 
 import aiosqlite
 from aiosqlite import Row, Connection, Cursor
 
 from config import settings
-from models import Quote, ChatSettings, NewQuote, ChatId, PositiveId, QuoteDate, TimeZone, QuoteTime
 from constants import TelegramLimits, AppLimits
+from models import Quote, ChatSettings, NewQuote, ChatId, PositiveId, QuoteDate, TimeZone, QuoteTime
 
 
 class Database:
@@ -50,7 +49,6 @@ class Database:
                 return await cursor.fetchall()
 
     async def _register_chat(
-            self,
             db: aiosqlite.Connection,
             chat_id: int,
     ) -> None:
@@ -148,7 +146,7 @@ class Database:
         return int(row["count"]) if row is not None else 0
 
     async def get_quotes_page(self, chat_id: ChatId, page: PositiveId, limit: PositiveId) -> list[Quote]:
-        offset: PositiveId = page * limit
+        offset: PositiveId = (page - 1) * limit
 
         rows: Iterable[Row] = await self._fetch_all(
             """

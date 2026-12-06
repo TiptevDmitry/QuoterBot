@@ -1,14 +1,35 @@
-from aiogram.types import Message
 from pydantic import ValidationError, validate_call
 
-from models import Quote, ChatId, PositiveId, NewQuote, QuoteDate
+from constants import AppLimits
 from database import Database
 from exceptions import CommandValidationError
+from models import Quote, ChatId, PositiveId, NewQuote, QuoteDate, TimeZone, QuoteTime
 
 
 class QuotesService:
     def __init__(self, db: Database) -> None:
         self.db = db
+
+    @validate_call
+    async def get_count_quotes(self, chat_id: ChatId) -> int:
+        return await self.db.get_count_quotes(chat_id)
+
+    @validate_call
+    async def get_quotes_page(self, chat_id: ChatId, page: PositiveId) -> list[Quote]:
+        return await self.db.get_quotes_page(
+            chat_id, page, int(AppLimits.MAX_COUNT_QUOTES_PER_PAGE))
+
+    @validate_call
+    async def get_quotes_page_info(self, chat_id: ChatId, page: int) -> tuple[list[Quote], int, int]:
+
+        total: int = await self.get_count_quotes(chat_id)
+        per_page: int = int(AppLimits.MAX_COUNT_QUOTES_PER_PAGE)
+        total_pages: int = max(1, (total + per_page - 1) // per_page)
+        page = max(1, min(page, total_pages))
+
+        quotes: list[Quote] = await self.get_quotes_page(chat_id, page)
+
+        return quotes, page, total_pages
 
     @validate_call
     async def get_random_quote(self, chat_id: ChatId) -> Quote | None:
@@ -33,9 +54,8 @@ class QuotesService:
                 quote_date=quote_date,
                 created_by=created_by,
             )
-        except ValidationError as e:
-            # raise CommandValidationError.from_validation_error(e) from e
-            pass
+        except ValidationError:
+            raise CommandValidationError
 
         quote_number = await self.db.add_quote(new_quote)
         return quote_number
@@ -47,6 +67,10 @@ class QuotesService:
     @validate_call
     async def delete_quote(self, chat_id: ChatId, quote_number: PositiveId) -> bool:
         return await self.db.delete_quote(chat_id, quote_number)
+
+    @validate_call
+    async def set_chat_schedule(self, chat_id: ChatId, time_zone: TimeZone, quote_time: QuoteTime) -> None:
+        return await self.db.set_chat_schedule(chat_id, time_zone, quote_time)
 
     @validate_call
     async def set_chat_autopost(self, chat_id: ChatId, enabled: bool) -> None:

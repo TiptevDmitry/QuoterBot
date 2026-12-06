@@ -3,10 +3,11 @@ import logging
 
 from aiogram import Bot, Dispatcher
 
-from database import Database
+from bot.callbacks import router as callbacks_router
 from bot.handlers import quote_router
-from configure_logging import configure_logging
 from bot.services.quotes_service import QuotesService
+from configure_logging import configure_logging
+from database import Database
 
 configure_logging(level=logging.DEBUG)
 
@@ -16,7 +17,7 @@ log = logging.getLogger(__name__)
 
 
 async def main() -> None:
-    log.info("Starting bot...")
+    log.debug("Starting bot...")
 
     db: Database = Database(settings.db_path)
     await db.open()
@@ -26,12 +27,14 @@ async def main() -> None:
 
     dp["db"] = db
     dp["service"] = QuotesService(db)
+
     dp.include_router(quote_router)
+    dp.include_router(callbacks_router)
 
     try:
         await dp.start_polling(bot)
     finally:
-        log.info("Bot shutdown...")
+        log.debug("Bot shutdown...")
         if bot.session:
             await bot.session.close()
 
@@ -42,4 +45,4 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         pass
 
-    log.info("Bot stopped")
+    log.debug("Bot stopped")
