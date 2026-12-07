@@ -6,6 +6,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 
 from constants import AppLimits, TelegramLimits
 
+
 def _not_zero(i: int) -> int:
     if i == 0:
         raise ValueError("chat_id must not be 0")
@@ -21,7 +22,7 @@ def _known_tz(s: str) -> str:
 
 
 PositiveId = Annotated[int, Field(gt=0)]
-ChatId = Annotated[int, AfterValidator(_not_zero)]
+NotZeroId = Annotated[int, AfterValidator(_not_zero)]
 QuoteText = Annotated[str, StringConstraints(
     strip_whitespace=True, min_length=1, max_length=int(AppLimits.MAX_QUOTE_TEXT_LENGTH))]
 AuthorName = Annotated[str, StringConstraints(
@@ -34,14 +35,15 @@ AfterValidator(_known_tz)]
 QuoteTime = Annotated[str, StringConstraints(
     strip_whitespace=True, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
+
 class NewQuote(BaseModel):
     model_config = ConfigDict(frozen=True)
-    chat_id: ChatId
+    chat_id: NotZeroId
     quote_text: QuoteText
     author_id: PositiveId | None = None
     author_name: AuthorName
     quote_date: QuoteDate | None = None
-    created_by: PositiveId
+    created_by: NotZeroId | None = None
 
 
 class Quote(NewQuote):
@@ -52,10 +54,11 @@ class Quote(NewQuote):
     def from_row(cls, row: aiosqlite.Row) -> Self:
         return cls.model_validate(dict(row))
 
+
 class ChatSettings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    chat_id: ChatId
+    chat_id: NotZeroId
     time_zone: TimeZone
     quote_time: QuoteTime
     autopost_enabled: bool

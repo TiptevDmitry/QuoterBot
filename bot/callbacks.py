@@ -25,7 +25,7 @@ async def _quotes_page_callback(
     quotes, page, total_pages = await service.get_quotes_page_info(chat_id, callback_data.page)
 
     if not quotes:
-        await callback.answer(texts.QUOTES_LIST_EMPTY, show_alert=True)
+        await callback.answer(texts.NO_QUOTES, show_alert=True)
         return
 
     quotes_numbers: list[int] = [quote.quote_number for quote in quotes]
@@ -33,10 +33,10 @@ async def _quotes_page_callback(
     quotes_authors_names: list[str] = [quote.author_name for quote in quotes]
     quotes_dates: list[str] = [quote.quote_date if quote.quote_date else "" for quote in quotes]
 
-    text = texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates, page, total_pages)
-
     try:
-        await callback.message.edit_text(text, reply_markup=quotes_list_keyboard(page, total_pages))
+        await callback.message.edit_text(
+            texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates, page,
+                                     total_pages), reply_markup=quotes_list_keyboard(page, total_pages))
     except TelegramBadRequest as e:
 
         if "message is not modified" not in str(e):

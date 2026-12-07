@@ -25,7 +25,7 @@ def quote_date_validator(quote_date: str) -> TypeValidationError:
     return TypeValidationError.Valid
 
 
-def created_by_validator(created_by: int) -> TypeValidationError:
+def created_by_validator(created_by: int | None) -> TypeValidationError:
     return TypeValidationError.Valid
 
 

@@ -1,8 +1,5 @@
 from enum import IntEnum
 
-from pydantic import ValidationError
-from pydantic_core import ErrorDetails
-
 
 class QuoterBotError(Exception):
     pass
