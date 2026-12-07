@@ -5,6 +5,7 @@ from aiogram import Bot, Dispatcher
 
 from bot.callbacks import router as callbacks_router
 from bot.handlers import quote_router
+from bot.middlewares.error_handler import setup_error_handler
 from bot.services.quotes_service import QuotesService
 from configure_logging import configure_logging
 from database import Database
@@ -17,7 +18,7 @@ log = logging.getLogger(__name__)
 
 
 async def main() -> None:
-    log.debug("Starting bot...")
+    log.info("Starting bot...")
 
     db: Database = Database(settings.db_path)
     await db.open()
@@ -31,12 +32,18 @@ async def main() -> None:
     dp.include_router(quote_router)
     dp.include_router(callbacks_router)
 
+    setup_error_handler(dp)
+
     try:
         await dp.start_polling(bot)
     finally:
-        log.debug("Bot shutdown...")
+        log.info("Bot shutdown...")
+
         if bot.session:
-            await bot.session.close()
+            try:
+                await bot.session.close()
+            except Exception:
+                log.warning("Session close failed", exc_info=True)
 
 
 if __name__ == "__main__":
@@ -44,5 +51,7 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         pass
+    except Exception:
+        log.exception("Fatal error")
 
-    log.debug("Bot stopped")
+    log.info("Bot stopped")

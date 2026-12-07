@@ -11,6 +11,7 @@ REQUIRED_PARAMETER_MISSING: str = f"{COMMAND_NOT_EXECUTED}Отсутствует
 PARAMETER_HAS_INVALID_FORMAT: str = f"{COMMAND_NOT_EXECUTED}Параметр (-ы) имеет (-ют) неправильный формат. {GETTING_HELP_WITH_COMMANDS}"
 REPLY_IS_NOT_QUOTE: str = f"{COMMAND_NOT_EXECUTED}Указанное сообщение не является цитатой"
 DOES_NOT_HAVE_SUFFICIENT_RIGHTS: str = f"{COMMAND_NOT_EXECUTED}У вас нет прав на её выполнение. {GETTING_HELP_WITH_COMMANDS}"
+UNKNOWN_ERROR: str = "Неизвестная ошибка.\nПожалуйста, повторите попытку позже."
 
 QUOTES_LIST_BUTTON_PREV = "<"
 QUOTES_LIST_BUTTON_NEXT = ">"

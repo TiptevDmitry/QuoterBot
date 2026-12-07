@@ -1,16 +1,16 @@
 import logging
 
-from aiogram import Router, Bot
+from aiogram import Bot, Router
 from aiogram.enums import ChatMemberStatus, ChatType
-from aiogram.filters import Command, CommandObject, BaseFilter
-from aiogram.types import Message, InlineKeyboardMarkup, ChatMember, User
+from aiogram.filters import BaseFilter, Command, CommandObject
+from aiogram.types import Chat, ChatMember, InlineKeyboardMarkup, Message, User
 
 import validators
 from bot import texts
 from bot.keyboards import quotes_list_keyboard
 from bot.services.quotes_service import QuotesService
 from constants import TelegramLimits
-from exceptions import TypeValidationError
+from exceptions import BotError, TypeValidationError
 from models import Quote
 
 log = logging.getLogger(__name__)
@@ -41,8 +41,20 @@ def _resolve_author(message: Message) -> tuple[int | None, str]:
     return None, "Unknown"
 
 
-async def _reply_to_user(message: Message, message_text: str,
-                         reply_markup: InlineKeyboardMarkup | None = None) -> Message:
+async def _reply_to_user(message: Message, message_text: str, reply_markup: InlineKeyboardMarkup | None = None,
+                         bot_error: BotError = TypeValidationError.Valid) -> Message:
+    chat: Chat = message.chat
+    user: User | None = message.from_user
+
+    log.info(
+        "Reply to user: chat_id = %s, chat_type = %s, chat_name = %s, user_id = %s, username = %s, message_id = %s, user_message = \"%s\"",
+        chat.id, chat.type, chat.title or chat.username or "-", user.id if user is not None else None,
+        user.username if user is not None else "-", message.message_id, message.text or message.caption or "",
+        stacklevel=2)
+
+    if bot_error is not TypeValidationError.Valid:
+        log.warning("bot_error = %s", bot_error.name, stacklevel=2)
+
     return await message.answer(message_text, reply_to_message_id=message.message_id, reply_markup=reply_markup)
 
 
@@ -97,11 +109,8 @@ class Subcommand(BaseFilter):
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("список"))
 async def _list_quotes(message: Message, raw_args: str, service: QuotesService) -> None:
-    log.debug("raw_args = %s", raw_args)
-
     chat_id: int = message.chat.id
     page: int = 1
-
     quotes, page, total_pages = await service.get_quotes_page_info(chat_id, page)
 
     if not quotes:
@@ -117,13 +126,9 @@ async def _list_quotes(message: Message, raw_args: str, service: QuotesService) 
                          texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates),
                          reply_markup=quotes_list_keyboard(page, total_pages))
 
-    log.debug("completed")
-
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня", "время"))
 async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
-    log.debug("raw_args = %s", raw_args)
-
     if not await _is_sender_of_command_an_admin(bot, message):
         await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
         return
@@ -139,13 +144,11 @@ async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesSe
     quote_time: str = args[1]
 
     if (error := validators.time_zone_validator(time_zone)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if (error := validators.quote_time_validator(quote_time)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     await service.set_chat_schedule(chat_id, time_zone, quote_time)
@@ -155,8 +158,6 @@ async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesSe
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня", "автопост"))
 async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
-    log.debug("raw_args = %s", raw_args)
-
     if not await _is_sender_of_command_an_admin(bot, message):
         await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
         return
@@ -185,22 +186,15 @@ async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: Quot
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня"))
 async def _day(message: Message, raw_args: str, service: QuotesService) -> None:
-    log.debug("raw_args = %s", raw_args)
-
     if (quote := await service.get_random_quote(message.chat.id)) is not None:
-        await _reply_to_user(message,
-                             texts.format_quote_day(quote.quote_text, quote.author_name,
-                                                    quote.quote_date if quote.quote_date else ""))
+        await _reply_to_user(message, texts.format_quote_day(quote.quote_text, quote.author_name,
+                                                             quote.quote_date if quote.quote_date else ""))
     else:
         await _reply_to_user(message, texts.NO_QUOTES)
-
-    log.debug("completed")
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дата"))
 async def _date(message: Message, raw_args: str, service: QuotesService) -> None:
-    log.debug("raw_args = %s", raw_args)
-
     chat_id: int = message.chat.id
     quote_number: int
     new_date: str
@@ -214,7 +208,6 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
         if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
                                                                                  target.message_id)) is not None:
             quote_number = quote_number_by_message
-
             new_date = raw_args
         else:
             await _reply_to_user(message, texts.REPLY_IS_NOT_QUOTE)
@@ -225,23 +218,19 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
         if len(args) < 2:
             await _reply_to_user(message, texts.REQUIRED_PARAMETER_MISSING)
             return
-
         if not args[0].isdigit():
             await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
             return
 
         quote_number = int(args[0])
-
         new_date = args[1]
 
     if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if (error := validators.quote_date_validator(new_date)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if (updated := await service.update_quote_date(chat_id, quote_number, new_date)) is True:
@@ -249,19 +238,14 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
     else:
         await _reply_to_user(message, texts.quote_date_not_set(quote_number))
 
-    log.debug("completed, new_date = %s", new_date)
-
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("удалить"))
 async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
-    log.debug("raw_args = %s", raw_args)
-
     target: Message
     quote_number: int
 
     if message.reply_to_message is not None:
         target = message.reply_to_message
-
         if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
                                                                                  target.message_id)) is not None:
             quote_number = quote_number_by_message
@@ -283,8 +267,7 @@ async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesServ
     chat_id: int = target.chat.id
 
     if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if not await _is_sender_of_command_an_admin(bot, message):
@@ -305,13 +288,9 @@ async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesServ
     else:
         await _reply_to_user(message, texts.quote_not_delete(quote_number))
 
-    log.debug("completed, deleted = %s", deleted)
-
 
 @router.message(Command("цитата", ignore_case=True), Subcommand())
 async def _fallback(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
-    log.debug("raw_args = %s", raw_args)
-
     target: Message
     quote_text: str
 
@@ -328,44 +307,32 @@ async def _fallback(message: Message, bot: Bot, raw_args: str, service: QuotesSe
     chat_id: int = message.chat.id
     author_id, author_name = _resolve_author(message)
     quote_date: str = target.date.strftime("%d-%m-%Y %H:%M")
-    created_by: int | None = message.sender_chat.id if message.sender_chat else message.from_user.id if message.from_user else None
+    created_by: int | None = (
+        message.sender_chat.id if message.sender_chat else message.from_user.id if message.from_user else None)
 
     if (error := validators.quote_text_validator(quote_text)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if (error := validators.author_id_validator(author_id)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if (error := validators.author_name_validator(author_name)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if (error := validators.quote_date_validator(quote_date)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
     if (error := validators.created_by_validator(created_by)) is not TypeValidationError.Valid:
-        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
-        log.debug("type_validation_error: %s", error.name)
+        await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
-    quote_number: int = await service.add_quote(
-        chat_id=chat_id,
-        quote_text=quote_text,
-        author_id=author_id,
-        author_name=author_name,
-        quote_date=quote_date,
-        created_by=created_by,
-    )
+    quote_number: int = await service.add_quote(chat_id=chat_id, quote_text=quote_text, author_id=author_id,
+                                                author_name=author_name, quote_date=quote_date, created_by=created_by)
 
     await service.save_quote_message(chat_id, target.message_id, quote_number)
 
     await _reply_to_user(message, texts.quote_saved(quote_number))
-
-    log.debug("completed, quote_number = %s", quote_number)

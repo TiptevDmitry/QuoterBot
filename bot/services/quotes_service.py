@@ -26,7 +26,6 @@ class QuotesService:
 
     @validate_call
     async def get_quotes_page_info(self, chat_id: ChatId, page: int) -> tuple[list[Quote], int, int]:
-
         total: int = await self.get_count_quotes(chat_id)
         per_page: int = int(AppLimits.MAX_COUNT_QUOTES_PER_PAGE)
         total_pages: int = max(1, (total + per_page - 1) // per_page)
@@ -50,19 +49,11 @@ class QuotesService:
             quote_date: QuoteDate,
             created_by: CreatedBy | None,
     ) -> int:
-        try:
-            new_quote: NewQuote = NewQuote(
-                chat_id=chat_id,
-                quote_text=quote_text,
-                author_id=author_id,
-                author_name=author_name,
-                quote_date=quote_date,
-                created_by=created_by,
-            )
-        except ValidationError:
-            raise CommandValidationError
+        new_quote: NewQuote = NewQuote(chat_id=chat_id, quote_text=quote_text, author_id=author_id,
+                                       author_name=author_name, quote_date=quote_date, created_by=created_by)
 
         quote_number = await self.db.add_quote(new_quote)
+
         return quote_number
 
     @validate_call
