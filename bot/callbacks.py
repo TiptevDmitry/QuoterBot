@@ -35,8 +35,8 @@ async def _quotes_page_callback(
 
     try:
         await callback.message.edit_text(
-            texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates, page,
-                                     total_pages), reply_markup=quotes_list_keyboard(page, total_pages))
+            texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates),
+            reply_markup=quotes_list_keyboard(page, total_pages))
     except TelegramBadRequest as e:
 
         if "message is not modified" not in str(e):

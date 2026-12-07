@@ -114,8 +114,7 @@ async def _list_quotes(message: Message, raw_args: str, service: QuotesService) 
     quotes_dates: list[str] = [quote.quote_date if quote.quote_date else "" for quote in quotes]
 
     await _reply_to_user(message,
-                         texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates,
-                                                  page, total_pages),
+                         texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates),
                          reply_markup=quotes_list_keyboard(page, total_pages))
 
     log.debug("completed")
@@ -130,7 +129,7 @@ async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesSe
         return
 
     chat_id: int = message.chat.id
-    args: list[str] = raw_args.split(maxsplit=2)
+    args: list[str] = raw_args.split(maxsplit=1)
 
     if len(args) < 2:
         await _reply_to_user(message, texts.REQUIRED_PARAMETER_MISSING)
@@ -245,9 +244,10 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
         log.debug("type_validation_error: %s", error.name)
         return
 
-    await service.update_quote_date(chat_id, quote_number, new_date)
-
-    await _reply_to_user(message, texts.quote_date_set(quote_number, new_date))
+    if (updated := await service.update_quote_date(chat_id, quote_number, new_date)) is True:
+        await _reply_to_user(message, texts.quote_date_set(quote_number, new_date))
+    else:
+        await _reply_to_user(message, texts.quote_date_not_set(quote_number))
 
     log.debug("completed, new_date = %s", new_date)
 

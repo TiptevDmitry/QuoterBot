@@ -8,7 +8,7 @@ NO_QUOTES: str = "Цитат нет"
 COMMAND_NOT_EXECUTED: str = "Команда не выполнена.\n"
 GETTING_HELP_WITH_COMMANDS: str = "\nИспользуйте команду \"/цитата\" для получения справки по доступным командам"
 REQUIRED_PARAMETER_MISSING: str = f"{COMMAND_NOT_EXECUTED}Отсутствует обязательный (-ые) параметр (-ы). {GETTING_HELP_WITH_COMMANDS}"
-PARAMETER_HAS_INVALID_FORMAT: str = f"{COMMAND_NOT_EXECUTED}Параметр (-ы) имеет (-юы) неправильный формат. {GETTING_HELP_WITH_COMMANDS}"
+PARAMETER_HAS_INVALID_FORMAT: str = f"{COMMAND_NOT_EXECUTED}Параметр (-ы) имеет (-ют) неправильный формат. {GETTING_HELP_WITH_COMMANDS}"
 REPLY_IS_NOT_QUOTE: str = f"{COMMAND_NOT_EXECUTED}Указанное сообщение не является цитатой"
 DOES_NOT_HAVE_SUFFICIENT_RIGHTS: str = f"{COMMAND_NOT_EXECUTED}У вас нет прав на её выполнение. {GETTING_HELP_WITH_COMMANDS}"
 
@@ -25,6 +25,10 @@ def autopost_time_set(time_zone: str, quote_time: str) -> str:
 
 def quote_date_set(quote_number: int, new_date: str) -> str:
     return f"Время цитаты №{quote_number} изменено на \"{new_date}\""
+
+
+def quote_date_not_set(quote_number: int) -> str:
+    return f"Время цитаты №{quote_number} не изменено"
 
 
 def quote_delete(quote_number: int) -> str:
@@ -56,7 +60,7 @@ def format_quote(quote_number: int, quote_text: str, quote_author: str, quote_da
 
 
 def format_quotes_list(quotes_numbers: list[int], quotes_texts: list[str], quotes_authors_names: list[str],
-                       quotes_dates: list[str], page: int, total_pages: int) -> str:
+                       quotes_dates: list[str]) -> str:
     blocks: list[str] = []
 
     for quote_number, text, author, date in zip(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates):

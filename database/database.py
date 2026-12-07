@@ -6,7 +6,7 @@ from aiosqlite import Row, Connection, Cursor
 
 from config import settings
 from constants import TelegramLimits, AppLimits
-from models import Quote, ChatSettings, NewQuote, NotZeroId, PositiveId, QuoteDate, TimeZone, QuoteTime
+from models import Quote, ChatSettings, NewQuote, QuoteDate, TimeZone, QuoteTime, ChatId, QuoteNumber, PositiveInt
 
 
 class Database:
@@ -130,7 +130,7 @@ class Database:
 
             await db.commit()
 
-    async def get_quote(self, chat_id: NotZeroId, quote_number: PositiveId) -> Quote | None:
+    async def get_quote(self, chat_id: ChatId, quote_number: QuoteNumber) -> Quote | None:
         row: Row | None = await self._fetch_one(
             "SELECT * FROM quotes WHERE chat_id = ? AND quote_number = ?",
             (chat_id, quote_number),
@@ -138,7 +138,7 @@ class Database:
 
         return Quote.from_row(row) if row else None
 
-    async def get_count_quotes(self, chat_id: NotZeroId) -> int:
+    async def get_count_quotes(self, chat_id: ChatId) -> int:
         row: Row | None = await self._fetch_one(
             "SELECT COUNT(*) AS count FROM quotes WHERE chat_id = ?",
             (chat_id,),
@@ -146,8 +146,8 @@ class Database:
 
         return int(row["count"]) if row is not None else 0
 
-    async def get_quotes_page(self, chat_id: NotZeroId, page: PositiveId, limit: PositiveId) -> list[Quote]:
-        offset: PositiveId = (page - 1) * limit
+    async def get_quotes_page(self, chat_id: ChatId, page: PositiveInt, limit: PositiveInt) -> list[Quote]:
+        offset: PositiveInt = (page - 1) * limit
 
         rows: Iterable[Row] = await self._fetch_all(
             """
@@ -162,7 +162,7 @@ class Database:
 
         return [Quote.from_row(row) for row in rows]
 
-    async def get_random_quote(self, chat_id: NotZeroId) -> Quote | None:
+    async def get_random_quote(self, chat_id: ChatId) -> Quote | None:
         row: Row | None = await self._fetch_one(
             "SELECT * FROM quotes WHERE chat_id = ? ORDER BY RANDOM() LIMIT 1",
             (chat_id,),
@@ -203,7 +203,7 @@ class Database:
 
         return int(row[0])
 
-    async def update_quote_date(self, chat_id: NotZeroId, quote_number: PositiveId, new_date: QuoteDate) -> bool:
+    async def update_quote_date(self, chat_id: ChatId, quote_number: QuoteNumber, new_date: QuoteDate) -> bool:
         affected: int = await self._execute(
             """
             UPDATE quotes
@@ -215,7 +215,7 @@ class Database:
 
         return affected > 0
 
-    async def delete_quote(self, chat_id: NotZeroId, quote_number: PositiveId) -> bool:
+    async def delete_quote(self, chat_id: ChatId, quote_number: QuoteNumber) -> bool:
         affected: int = await self._execute(
             "DELETE FROM quotes WHERE chat_id = ? AND quote_number = ?",
             (chat_id, quote_number),
@@ -223,12 +223,12 @@ class Database:
 
         return affected > 0
 
-    async def get_chat_settings(self, chat_id: NotZeroId) -> ChatSettings | None:
+    async def get_chat_settings(self, chat_id: ChatId) -> ChatSettings | None:
         row: Row | None = await self._fetch_one("SELECT * FROM chats WHERE chat_id = ?", (chat_id,))
 
         return ChatSettings.from_row(row) if row else None
 
-    async def set_chat_schedule(self, chat_id: NotZeroId, time_zone: TimeZone, quote_time: QuoteTime) -> None:
+    async def set_chat_schedule(self, chat_id: ChatId, time_zone: TimeZone, quote_time: QuoteTime) -> None:
         await self._execute(
             """
             INSERT INTO chats (chat_id, time_zone, quote_time, autopost_enabled)
@@ -240,7 +240,7 @@ class Database:
             (chat_id, time_zone, quote_time),
         )
 
-    async def set_chat_autopost(self, chat_id: NotZeroId, enabled: bool) -> None:
+    async def set_chat_autopost(self, chat_id: ChatId, enabled: bool) -> None:
         await self._execute(
             """
             INSERT INTO chats (chat_id, time_zone, quote_time, autopost_enabled)
@@ -262,7 +262,7 @@ class Database:
 
         return [ChatSettings.from_row(row) for row in rows]
 
-    async def save_quote_message(self, chat_id: NotZeroId, message_id: PositiveId, quote_number: PositiveId) -> bool:
+    async def save_quote_message(self, chat_id: ChatId, message_id: PositiveInt, quote_number: QuoteNumber) -> bool:
         affected: int = await self._execute(
             """
             INSERT INTO quote_messages (chat_id, message_id, quote_number)
@@ -277,7 +277,7 @@ class Database:
 
         return affected > 0
 
-    async def get_quote_number_by_message(self, chat_id: NotZeroId, message_id: PositiveId) -> int | None:
+    async def get_quote_number_by_message(self, chat_id: ChatId, message_id: PositiveInt) -> int | None:
         row: Row | None = await self._fetch_one(
             "SELECT quote_number FROM quote_messages WHERE chat_id = ? AND message_id = ?",
             (chat_id, message_id),

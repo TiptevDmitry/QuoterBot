@@ -3,7 +3,8 @@ from pydantic import ValidationError, validate_call
 from constants import AppLimits
 from database import Database
 from exceptions import CommandValidationError
-from models import Quote, NotZeroId, PositiveId, NewQuote, QuoteDate, TimeZone, QuoteTime, AuthorName, QuoteText
+from models import Quote, NewQuote, QuoteDate, TimeZone, QuoteTime, AuthorName, QuoteText, ChatId, QuoteNumber, \
+    AuthorId, CreatedBy, PositiveInt
 
 
 class QuotesService:
@@ -11,20 +12,20 @@ class QuotesService:
         self.db = db
 
     @validate_call
-    async def get_quote(self, chat_id: NotZeroId, quote_number: PositiveId) -> Quote | None:
+    async def get_quote(self, chat_id: ChatId, quote_number: QuoteNumber) -> Quote | None:
         return await self.db.get_quote(chat_id, quote_number)
 
     @validate_call
-    async def get_count_quotes(self, chat_id: NotZeroId) -> int:
+    async def get_count_quotes(self, chat_id: ChatId) -> int:
         return await self.db.get_count_quotes(chat_id)
 
     @validate_call
-    async def get_quotes_page(self, chat_id: NotZeroId, page: PositiveId) -> list[Quote]:
+    async def get_quotes_page(self, chat_id: ChatId, page: PositiveInt) -> list[Quote]:
         return await self.db.get_quotes_page(
             chat_id, page, int(AppLimits.MAX_COUNT_QUOTES_PER_PAGE))
 
     @validate_call
-    async def get_quotes_page_info(self, chat_id: NotZeroId, page: int) -> tuple[list[Quote], int, int]:
+    async def get_quotes_page_info(self, chat_id: ChatId, page: int) -> tuple[list[Quote], int, int]:
 
         total: int = await self.get_count_quotes(chat_id)
         per_page: int = int(AppLimits.MAX_COUNT_QUOTES_PER_PAGE)
@@ -36,18 +37,18 @@ class QuotesService:
         return quotes, page, total_pages
 
     @validate_call
-    async def get_random_quote(self, chat_id: NotZeroId) -> Quote | None:
+    async def get_random_quote(self, chat_id: ChatId) -> Quote | None:
         return await self.db.get_random_quote(chat_id)
 
     async def add_quote(
             self,
             *,
-            chat_id: NotZeroId,
+            chat_id: ChatId,
             quote_text: QuoteText,
-            author_id: PositiveId | None,
+            author_id: AuthorId | None,
             author_name: AuthorName,
             quote_date: QuoteDate,
-            created_by: NotZeroId | None,
+            created_by: CreatedBy | None,
     ) -> int:
         try:
             new_quote: NewQuote = NewQuote(
@@ -65,25 +66,25 @@ class QuotesService:
         return quote_number
 
     @validate_call
-    async def update_quote_date(self, chat_id: NotZeroId, quote_number: PositiveId, new_date: QuoteDate) -> bool:
+    async def update_quote_date(self, chat_id: ChatId, quote_number: QuoteNumber, new_date: QuoteDate) -> bool:
         return await self.db.update_quote_date(chat_id, quote_number, new_date)
 
     @validate_call
-    async def delete_quote(self, chat_id: NotZeroId, quote_number: PositiveId) -> bool:
+    async def delete_quote(self, chat_id: ChatId, quote_number: QuoteNumber) -> bool:
         return await self.db.delete_quote(chat_id, quote_number)
 
     @validate_call
-    async def set_chat_schedule(self, chat_id: NotZeroId, time_zone: TimeZone, quote_time: QuoteTime) -> None:
+    async def set_chat_schedule(self, chat_id: ChatId, time_zone: TimeZone, quote_time: QuoteTime) -> None:
         return await self.db.set_chat_schedule(chat_id, time_zone, quote_time)
 
     @validate_call
-    async def set_chat_autopost(self, chat_id: NotZeroId, enabled: bool) -> None:
+    async def set_chat_autopost(self, chat_id: ChatId, enabled: bool) -> None:
         return await self.db.set_chat_autopost(chat_id, enabled)
 
     @validate_call
-    async def save_quote_message(self, chat_id: NotZeroId, message_id: PositiveId, quote_number: PositiveId) -> bool:
+    async def save_quote_message(self, chat_id: ChatId, message_id: PositiveInt, quote_number: QuoteNumber) -> bool:
         return await self.db.save_quote_message(chat_id, message_id, quote_number)
 
     @validate_call
-    async def get_quote_number_by_message(self, chat_id: NotZeroId, message_id: PositiveId) -> int | None:
+    async def get_quote_number_by_message(self, chat_id: ChatId, message_id: PositiveInt) -> int | None:
         return await self.db.get_quote_number_by_message(chat_id, message_id)

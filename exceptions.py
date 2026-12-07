@@ -1,4 +1,4 @@
-from enum import IntEnum
+from enum import IntEnum, auto
 
 
 class QuoterBotError(Exception):
@@ -15,7 +15,16 @@ CommandValidationErrors
 
 
 class TypeValidationError(BotError):
-    Valid = 0
+    Valid = auto()
+    NotPositiveInt = auto()
+    IncorrectLengthQuoteText = auto()
+    IncorrectLengthAuthorName = auto()
+    IncorrectLengthQuoteDate = auto()
+    CreatedByIsZero = auto()
+    IncorrectLengthTimeZone = auto()
+    IncorrectTimeZone = auto()
+    ChatIdIsZero = auto()
+    IncorrectQuoteTime = auto()
 
 
 class CommandValidationError(QuoterBotError):
