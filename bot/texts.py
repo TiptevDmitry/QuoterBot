@@ -1,5 +1,4 @@
 from constants import TelegramLimits, AppLimits
-from exceptions import BotError
 
 AUTOPOST_ENABLED: str = "В чате был включён автопост цитаты дня"
 DISABLED_ENABLED: str = "В чате был выключён автопост цитаты дня"
@@ -53,7 +52,7 @@ def quotes_list_button_info(page: int, total: int) -> str:
 
 
 def format_quote_day(quote_text: str, quote_author: str, quote_date: str) -> str:
-    return f"«{quote_text}»\n— {quote_author}, {quote_date}"
+    return f"Цитата дня: «{quote_text}»\n— {quote_author}, {quote_date}"
 
 
 def format_quote(quote_number: int, quote_text: str, quote_author: str, quote_date: str) -> str:

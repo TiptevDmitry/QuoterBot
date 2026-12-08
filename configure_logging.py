@@ -7,3 +7,4 @@ def configure_logging(level: int | str):
 
     logging.getLogger("aiogram").setLevel(logging.WARNING)
     logging.getLogger("aiosqlite").setLevel(logging.WARNING)
+    logging.getLogger("apscheduler").setLevel(logging.WARNING)

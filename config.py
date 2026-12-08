@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +14,9 @@ class Settings(BaseSettings):
     db_path: str
     default_timezone: str
     default_quote_time: str
+    send_rate: int
+    send_workers: int
+    throttle_cooldown: float
 
 
 settings = Settings()

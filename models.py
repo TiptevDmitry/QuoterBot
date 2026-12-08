@@ -1,12 +1,10 @@
 from typing import Annotated, Self
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import aiosqlite
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
-from constants import AppLimits, TelegramLimits
-from exceptions import TypeValidationError, CommandValidationError
 import validators
+from exceptions import TypeValidationError, CommandValidationError
 
 
 def _check_positive_int(i: int) -> int:

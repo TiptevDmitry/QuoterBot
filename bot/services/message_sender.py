@@ -1,0 +1,84 @@
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramBadRequest
+
+log = logging.getLogger(__name__)
+
+_CHAT_UNAVAILABLE_MARKERS: tuple[str, ...] = ("chat not found", "peer_id_invalid", "user is deactivated",
+                                              "bot was kicked", "bot is not a member")
+
+
+@dataclass(frozen=True, slots=True)
+class SendTask:
+    chat_id: int
+    text: str
+
+
+class MessageSender:
+    def __init__(self, bot: Bot, workers: int) -> None:
+        self._bot: Bot = bot
+        self._workers_count: int = workers
+        self._queue: asyncio.Queue[SendTask] = asyncio.Queue()
+        self._workers: list[asyncio.Task[None]] = []
+        self.on_chat_unavailable: Callable[[int], Awaitable[None]] | None = None
+
+    def start(self) -> None:
+        self._workers = [asyncio.create_task(self._worker(), name=f"sender-{i}") for i in range(self._workers_count)]
+
+        log.info("Message sender started (%d workers)", self._workers_count)
+
+    async def stop(self, timeout: float = 30.0) -> None:
+        try:
+            await asyncio.wait_for(self._queue.join(), timeout=timeout)
+        except asyncio.TimeoutError:
+            log.warning("Send queue drain timed out, %d tasks left", self._queue.qsize())
+
+        for worker in self._workers:
+            worker.cancel()
+
+        await asyncio.gather(*self._workers, return_exceptions=True)
+
+        log.info("Message sender stopped")
+
+    async def enqueue(self, chat_id: int, text: str) -> None:
+        await self._queue.put(SendTask(chat_id, text))
+
+    async def _worker(self) -> None:
+        while True:
+            task: SendTask = await self._queue.get()
+
+            try:
+                await self._send(task)
+            except Exception:
+                log.exception("Unexpected send error: chat_id = %s", task.chat_id)
+            finally:
+                self._queue.task_done()
+
+    async def _send(self, task: SendTask) -> None:
+        try:
+            await self._bot.send_message(task.chat_id, task.text)
+        except TelegramForbiddenError:
+            await self._disable_chat(task.chat_id, "bot has no access")
+        except TelegramBadRequest as e:
+            if self._is_chat_unavailable(e):
+                await self._disable_chat(task.chat_id, str(e))
+            else:
+                log.exception("Send failed: chat_id=%s", task.chat_id)
+        except TelegramAPIError:
+            log.exception("Send failed: chat_id=%s", task.chat_id)
+
+    @staticmethod
+    def _is_chat_unavailable(error: TelegramBadRequest) -> bool:
+        description: str = str(error).lower()
+
+        return any(marker in description for marker in _CHAT_UNAVAILABLE_MARKERS)
+
+    async def _disable_chat(self, chat_id: int, reason: str) -> None:
+        log.warning("Chat %s is unavailable (%s), disabling autopost", chat_id, reason)
+
+        if self.on_chat_unavailable is not None:
+            await self.on_chat_unavailable(chat_id)

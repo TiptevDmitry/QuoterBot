@@ -65,6 +65,9 @@ def created_by_validator(created_by: int | None) -> TypeValidationError:
 
 
 def time_zone_validator(time_zone: str) -> TypeValidationError:
+    if '/' not in time_zone:
+        return TypeValidationError.IncorrectTimeZone
+
     length: int = len(time_zone)
 
     if length < 1 or length > int(AppLimits.MAX_TIMEZONE_LENGTH):
@@ -72,7 +75,7 @@ def time_zone_validator(time_zone: str) -> TypeValidationError:
 
     try:
         ZoneInfo(time_zone)
-    except ZoneInfoNotFoundError, ValueError:
+    except (ZoneInfoNotFoundError, ValueError):
         return TypeValidationError.IncorrectTimeZone
 
     return TypeValidationError.Valid

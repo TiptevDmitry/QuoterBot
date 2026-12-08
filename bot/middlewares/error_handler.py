@@ -1,6 +1,6 @@
 import logging
 
-from aiogram import Bot, Dispatcher
+from aiogram import Dispatcher
 from aiogram.exceptions import (
     TelegramAPIError,
     TelegramForbiddenError,
@@ -10,7 +10,7 @@ from aiogram.filters import ExceptionTypeFilter
 from aiogram.types import Update, CallbackQuery, Message
 from aiogram.types.error_event import ErrorEvent
 
-import texts
+from bot import texts
 
 log = logging.getLogger(__name__)
 

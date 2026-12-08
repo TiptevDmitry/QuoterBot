@@ -11,7 +11,7 @@ from models import Quote, ChatSettings, NewQuote, QuoteDate, TimeZone, QuoteTime
 
 class Database:
     def __init__(self, db_path: str) -> None:
-        self.db_path: str = db_path
+        self._db_path: str = db_path
 
     """""""""""""""""""""""""""
         Internal methods
@@ -19,7 +19,7 @@ class Database:
 
     @asynccontextmanager
     async def _connect(self) -> AsyncGenerator[Connection, Any]:
-        db: aiosqlite.Connection = await aiosqlite.connect(self.db_path)
+        db: aiosqlite.Connection = await aiosqlite.connect(self._db_path)
         db.row_factory = aiosqlite.Row
 
         await db.execute("PRAGMA foreign_keys = ON")
@@ -48,8 +48,8 @@ class Database:
             async with db.execute(query, params) as cursor:
                 return await cursor.fetchall()
 
+    @staticmethod
     async def _register_chat(
-            self,
             db: aiosqlite.Connection,
             chat_id: int,
     ) -> None:

@@ -8,10 +8,11 @@ from aiogram.types import Chat, ChatMember, InlineKeyboardMarkup, Message, User
 import validators
 from bot import texts
 from bot.keyboards import quotes_list_keyboard
+from bot.services.autopost_scheduler import AutopostScheduler
 from bot.services.quotes_service import QuotesService
 from constants import TelegramLimits
 from exceptions import BotError, TypeValidationError
-from models import Quote
+from models import Quote, ChatSettings
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,11 @@ async def _reply_to_user(message: Message, message_text: str, reply_markup: Inli
         stacklevel=2)
 
     if bot_error is not TypeValidationError.Valid:
-        log.warning("bot_error = %s", bot_error.name, stacklevel=2)
+        log.info(
+            "Reply to user: chat_id = %s, chat_type = %s, chat_name = %s, user_id = %s, username = %s, message_id = %s, bot_error = %s",
+            chat.id, chat.type, chat.title or chat.username or "-", user.id if user is not None else None,
+            user.username if user is not None else "-", message.message_id, bot_error.name,
+            stacklevel=2)
 
     return await message.answer(message_text, reply_to_message_id=message.message_id, reply_markup=reply_markup)
 
@@ -128,7 +133,8 @@ async def _list_quotes(message: Message, raw_args: str, service: QuotesService) 
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня", "время"))
-async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
+async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesService,
+                    autopost_scheduler: AutopostScheduler) -> None:
     if not await _is_sender_of_command_an_admin(bot, message):
         await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
         return
@@ -153,11 +159,17 @@ async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesSe
 
     await service.set_chat_schedule(chat_id, time_zone, quote_time)
 
+    chat_settings: ChatSettings | None = await service.get_chat_settings(chat_id)
+
+    if chat_settings is not None and chat_settings.autopost_enabled:
+        autopost_scheduler.schedule(chat_settings)
+
     await _reply_to_user(message, texts.autopost_time_set(time_zone, quote_time))
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня", "автопост"))
-async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
+async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: QuotesService,
+                        autopost_scheduler: AutopostScheduler) -> None:
     if not await _is_sender_of_command_an_admin(bot, message):
         await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
         return
@@ -180,6 +192,14 @@ async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: Quot
         return
 
     await service.set_chat_autopost(chat_id, enabled)
+
+    if enabled:
+        chat_settings: ChatSettings | None = await service.get_chat_settings(chat_id)
+
+        if chat_settings is not None:
+            autopost_scheduler.schedule(chat_settings)
+    else:
+        autopost_scheduler.unschedule(chat_id)
 
     await _reply_to_user(message, texts.AUTOPOST_ENABLED if enabled else texts.DISABLED_ENABLED)
 
