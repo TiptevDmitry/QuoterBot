@@ -11,11 +11,10 @@ router: Router = Router(name="callbacks")
 
 
 @router.callback_query(QuotesPageCallbackData.filter())
-async def _quotes_page_callback(
-        callback: CallbackQuery,
-        callback_data: QuotesPageCallbackData,
-        service: QuotesService,
-) -> None:
+async def _quotes_page_callback(callback: CallbackQuery, callback_data: QuotesPageCallbackData,
+                                service: QuotesService) -> None:
+    """Rendering the requested quotes page in the same message"""
+
     if callback.message is None:
         await callback.answer()
         return

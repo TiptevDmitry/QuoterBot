@@ -36,6 +36,8 @@ async def main() -> None:
     autopost_scheduler: AutopostScheduler = AutopostScheduler(message_sender, service)
 
     async def disable_autopost(chat_id: int) -> None:
+        """Turns autopost off in the database and removes the chat's job when the chat becomes unreachable"""
+
         await service.set_chat_autopost(chat_id, False)
 
         autopost_scheduler.unschedule(chat_id)

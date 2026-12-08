@@ -6,6 +6,8 @@ from bot.callback_data import QuotesPageCallbackData
 
 
 def quotes_list_keyboard(page: int, total_pages: int) -> InlineKeyboardMarkup:
+    """Builds the inline previous / page-info / next keyboard for the quotes list"""
+
     builder: InlineKeyboardBuilder = InlineKeyboardBuilder()
     buttons: list[InlineKeyboardButton] = []
 

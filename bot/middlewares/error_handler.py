@@ -16,10 +16,14 @@ log = logging.getLogger(__name__)
 
 
 async def _on_forbidden(event: ErrorEvent) -> None:
+    """Logs that the bot was blocked or lost access to the chat"""
+
     log.warning("Bot blocked: %s", event.exception)
 
 
 async def _on_retry_after(event: ErrorEvent) -> None:
+    """Logs a Telegram flood-control error"""
+
     log.warning("Flood control: %s", event.exception)
 
 

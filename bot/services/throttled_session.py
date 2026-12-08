@@ -30,7 +30,7 @@ class ThrottledSession(AiohttpSession):
             try:
                 return await super().make_request(bot, method, timeout)
             except TelegramRetryAfter as e:
-                log.warning("Flood control on %s: retry_after=%s (attempt %d)", type(method).__name__, e.retry_after,
+                log.warning("Flood control on %s: retry_after = %s (attempt %d)", type(method).__name__, e.retry_after,
                             attempt + 1)
 
                 await asyncio.sleep(e.retry_after + 1)

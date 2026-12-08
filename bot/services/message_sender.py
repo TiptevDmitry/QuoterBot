@@ -67,9 +67,9 @@ class MessageSender:
             if self._is_chat_unavailable(e):
                 await self._disable_chat(task.chat_id, str(e))
             else:
-                log.exception("Send failed: chat_id=%s", task.chat_id)
+                log.exception("Send failed: chat_id = %s", task.chat_id)
         except TelegramAPIError:
-            log.exception("Send failed: chat_id=%s", task.chat_id)
+            log.exception("Send failed: chat_id = %s", task.chat_id)
 
     @staticmethod
     def _is_chat_unavailable(error: TelegramBadRequest) -> bool:

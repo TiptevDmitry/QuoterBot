@@ -5,6 +5,8 @@ from collections import deque
 
 
 class RateLimiter:
+    """An asynchronous rate limiter for Telegram API calls, implemented using the sliding window principle."""
+
     def __init__(self, rate: int, per: float = 1.0) -> None:
         self._rate: int = rate
         self._per: float = per

@@ -55,7 +55,7 @@ async def _reply_to_user(message: Message, message_text: str, reply_markup: Inli
 
     if bot_error is not TypeValidationError.Valid:
         log.info(
-            "Reply to user: chat_id = %s, chat_type = %s, chat_name = %s, user_id = %s, username = %s, message_id = %s, bot_error = %s",
+            "Reply to user with error: chat_id = %s, chat_type = %s, chat_name = %s, user_id = %s, username = %s, message_id = %s, bot_error = %s",
             chat.id, chat.type, chat.title or chat.username or "-", user.id if user is not None else None,
             user.username if user is not None else "-", message.message_id, bot_error.name,
             stacklevel=2)
@@ -86,6 +86,8 @@ async def _is_sender_of_command_an_admin(bot: Bot, message: Message) -> bool:
 
 
 class Subcommand(BaseFilter):
+    """Matches the command arguments against the subcommand chain and returns the remaining arguments"""
+
     def __init__(self, *subcommands: str) -> None:
         normalized: tuple[str, ...] = tuple(s.strip().lower() for s in subcommands)
 

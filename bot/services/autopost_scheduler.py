@@ -25,7 +25,7 @@ class AutopostScheduler:
             try:
                 self.schedule(chat_settings)
             except Exception:
-                log.exception("Failed to schedule autopost: chat_id=%s", chat_settings.chat_id)
+                log.exception("Failed to schedule autopost: chat_id = %s", chat_settings.chat_id)
 
         self._scheduler.start()
 
@@ -45,11 +45,16 @@ class AutopostScheduler:
                                 misfire_grace_time=int(
                                     AppLimits.MAXIMUM_COUNT_MINUTES_OF_WAITING_FOR_OVERDUE_AUTOPOST) * 60)
 
+        log.info("Autopost schedule upserted: chat_id = %s, quote_time = %s, time_zone = %s", chat_settings.chat_id,
+                 chat_settings.quote_time, chat_settings.time_zone)
+
     def unschedule(self, chat_id: int) -> None:
         job: Job | None = self._scheduler.get_job(self._job_id(chat_id))
 
         if job is not None:
             job.remove()
+
+            log.info("Autopost schedule remove: chat_id = %s", chat_id)
 
     @staticmethod
     def _job_id(chat_id: int) -> str:
