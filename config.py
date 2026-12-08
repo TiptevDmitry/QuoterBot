@@ -1,6 +1,15 @@
+import logging
+import sys
+
 from pathlib import Path
 
+from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from exceptions import CommandValidationError
+from models import TimeZone, QuoteTime, SendRate, SendWorkers, ThrottleCooldown
+
+log = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -11,12 +20,22 @@ class Settings(BaseSettings):
     )
 
     bot_token: str
-    db_path: str
-    default_timezone: str
-    default_quote_time: str
-    send_rate: int
-    send_workers: int
-    throttle_cooldown: float
+    db_path: Path
+    default_timezone: TimeZone
+    default_quote_time: QuoteTime
+    send_rate: SendRate
+    send_workers: SendWorkers
+    throttle_cooldown: ThrottleCooldown
 
 
-settings = Settings()
+try:
+    settings = Settings()
+except CommandValidationError as e:
+    log.critical("Ошибка валидации настроек: %s", e.bot_errors.name, exc_info=True)
+    sys.exit(1)
+except ValidationError:
+    log.critical("Ошибка валидации настроек", exc_info=True)
+    sys.exit(1)
+except Exception:
+    log.critical("Ошибка с конфигурацией", exc_info=True)
+    sys.exit(1)

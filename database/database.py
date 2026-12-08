@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Iterable, Any, AsyncGenerator
 
 import aiosqlite
@@ -10,8 +11,12 @@ from models import Quote, ChatSettings, NewQuote, QuoteDate, TimeZone, QuoteTime
 
 
 class Database:
-    def __init__(self, db_path: str) -> None:
-        self._db_path: str = db_path
+    def __init__(self, db_path: Path) -> None:
+        self._db_path: Path = db_path
+
+        if not self._db_path.exists():
+            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._db_path.touch()
 
     """""""""""""""""""""""""""
         Internal methods

@@ -1,7 +1,7 @@
 from typing import Annotated, Self
 
 import aiosqlite
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 import validators
 from exceptions import TypeValidationError, CommandValidationError
@@ -89,6 +89,10 @@ AuthorName = Annotated[str, AfterValidator(_check_author_name)]
 QuoteDate = Annotated[str, AfterValidator(_check_quote_date)]
 TimeZone = Annotated[str, AfterValidator(_check_time_zone)]
 QuoteTime = Annotated[str, AfterValidator(_check_quote_time)]
+
+SendRate = Annotated[int, Field(ge=1, le=30)]
+SendWorkers = Annotated[int, Field(ge=1, le=100)]
+ThrottleCooldown = Annotated[float, Field(ge=0)]
 
 
 class NewQuote(BaseModel):
