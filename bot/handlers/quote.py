@@ -207,10 +207,13 @@ async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: Quot
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня"))
-async def _day(message: Message, raw_args: str, service: QuotesService) -> None:
+async def _day(message: Message, service: QuotesService) -> None:
     if (quote := await service.get_random_quote(message.chat.id)) is not None:
-        await _reply_to_user(message, texts.format_quote_day(quote.quote_text, quote.author_name,
-                                                             quote.quote_date if quote.quote_date else ""))
+        reply_message: Message = await _reply_to_user(message,
+                                                      texts.format_quote_day(quote.quote_text, quote.author_name,
+                                                                             quote.quote_date if quote.quote_date else ""))
+
+        await service.save_quote_message(reply_message.chat.id, reply_message.message_id, quote.quote_number)
     else:
         await _reply_to_user(message, texts.NO_QUOTES)
 

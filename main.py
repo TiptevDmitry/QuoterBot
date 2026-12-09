@@ -43,6 +43,7 @@ async def main() -> None:
         autopost_scheduler.unschedule(chat_id)
 
     message_sender.on_chat_unavailable = disable_autopost
+    message_sender.on_quote_sent = service.save_quote_message
 
     dp: Dispatcher = Dispatcher()
 

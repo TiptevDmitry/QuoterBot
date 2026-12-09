@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from aiogram import Bot
+from aiogram.types import Message
 from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramBadRequest
 
 log = logging.getLogger(__name__)
@@ -16,6 +17,7 @@ _CHAT_UNAVAILABLE_MARKERS: tuple[str, ...] = ("chat not found", "peer_id_invalid
 class SendTask:
     chat_id: int
     text: str
+    quote_number: int | None = None
 
 
 class MessageSender:
@@ -25,6 +27,7 @@ class MessageSender:
         self._queue: asyncio.Queue[SendTask] = asyncio.Queue()
         self._workers: list[asyncio.Task[None]] = []
         self.on_chat_unavailable: Callable[[int], Awaitable[None]] | None = None
+        self.on_quote_sent: Callable[[int, int, int], Awaitable[bool]] | None = None
 
     def start(self) -> None:
         self._workers = [asyncio.create_task(self._worker(), name=f"sender-{i}") for i in range(self._workers_count)]
@@ -44,8 +47,8 @@ class MessageSender:
 
         log.info("Message sender stopped")
 
-    async def enqueue(self, chat_id: int, text: str) -> None:
-        await self._queue.put(SendTask(chat_id, text))
+    async def enqueue(self, chat_id: int, text: str, quote_number: int | None = None) -> None:
+        await self._queue.put(SendTask(chat_id, text, quote_number))
 
     async def _worker(self) -> None:
         while True:
@@ -60,7 +63,10 @@ class MessageSender:
 
     async def _send(self, task: SendTask) -> None:
         try:
-            await self._bot.send_message(task.chat_id, task.text)
+            message: Message = await self._bot.send_message(task.chat_id, task.text)
+
+            if task.quote_number is not None and self.on_quote_sent is not None:
+                await self.on_quote_sent(task.chat_id, message.message_id, task.quote_number)
         except TelegramForbiddenError:
             await self._disable_chat(task.chat_id, "bot has no access")
         except TelegramBadRequest as e:

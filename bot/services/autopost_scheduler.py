@@ -68,4 +68,4 @@ class AutopostScheduler:
 
         text: str = texts.format_quote_day(quote.quote_text, quote.author_name, quote.quote_date or "")
 
-        await self._sender.enqueue(chat_id, text)
+        await self._sender.enqueue(chat_id, text, quote.quote_number)
