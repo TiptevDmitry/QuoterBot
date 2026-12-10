@@ -64,6 +64,8 @@ class AutopostScheduler:
         quote: Quote | None = await self._service.get_random_quote(chat_id)
 
         if quote is None:
+            log.info("Autopost failed: no quotes for posting in chat %s", chat_id)
+
             return
 
         text: str = texts.format_quote_day(quote.quote_text, quote.author_name, quote.quote_date or "")

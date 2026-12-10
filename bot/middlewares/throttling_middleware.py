@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -11,11 +12,12 @@ log = logging.getLogger(__name__)
 
 
 class ThrottlingMiddleware(BaseMiddleware):
-    def __init__(self, cooldown: float, time_to_live: float = 60.0) -> None:
+    def __init__(self, cooldown: float, max_delay: float = 30, time_to_live: float = 60.0) -> None:
         self._cooldown: float = cooldown
+        self._max_delay: float = max_delay
         self._time_to_live: float = time_to_live
-        self._last: dict[tuple[int, int], float] = {}
-        self._last_cleanup: float = time.monotonic()
+        self._next_slot: dict[tuple[int, int], float] = {}
+        self._next_slot_cleanup: float = time.monotonic()
 
     async def __call__(self, handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]], event: TelegramObject,
                        data: dict[str, Any]) -> Any:
@@ -28,12 +30,17 @@ class ThrottlingMiddleware(BaseMiddleware):
 
         self._cleanup(now)
 
-        if now - self._last.get(key, 0.0) < self._cooldown:
-            await self._reject(event)
+        slot: float = max(now, self._next_slot.get(key, now))
+        delay: float = slot - now
 
+        if delay > self._max_delay:
+            await self._reject(event)
             return None
 
-        self._last[key] = now
+        self._next_slot[key] = slot + self._cooldown
+
+        if delay > 0:
+            await asyncio.sleep(delay)
 
         return await handler(event, data)
 
@@ -54,11 +61,11 @@ class ThrottlingMiddleware(BaseMiddleware):
         return None
 
     def _cleanup(self, now: float) -> None:
-        if now - self._last_cleanup < self._time_to_live:
+        if now - self._next_slot_cleanup < self._time_to_live:
             return
 
-        self._last_cleanup = now
-        self._last = {k: t for k, t in self._last.items() if now - t < self._time_to_live}
+        self._next_slot_cleanup = now
+        self._next_slot = {k: t for k, t in self._next_slot.items() if t > now}
 
     @staticmethod
     async def _reject(event: TelegramObject) -> None:

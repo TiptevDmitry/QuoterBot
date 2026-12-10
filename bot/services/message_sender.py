@@ -1,16 +1,20 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 
 from aiogram import Bot
-from aiogram.types import Message
-from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramBadRequest, TelegramRetryAfter, \
+    TelegramNetworkError, TelegramServerError
 
 log = logging.getLogger(__name__)
 
 _CHAT_UNAVAILABLE_MARKERS: tuple[str, ...] = ("chat not found", "peer_id_invalid", "user is deactivated",
-                                              "bot was kicked", "bot is not a member")
+                                              "bot was kicked",
+                                              "bot is not a member", "bot was blocked", "not enough rights",
+                                              "have no rights",
+                                              "chat_write_forbidden", "topic_closed")
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,6 +22,7 @@ class SendTask:
     chat_id: int
     text: str
     quote_number: int | None = None
+    attempts: int = 0
 
 
 class MessageSender:
@@ -28,6 +33,7 @@ class MessageSender:
         self._workers: list[asyncio.Task[None]] = []
         self.on_chat_unavailable: Callable[[int], Awaitable[None]] | None = None
         self.on_quote_sent: Callable[[int, int, int], Awaitable[bool]] | None = None
+        self._max_send_retries: int = 3
 
     def start(self) -> None:
         self._workers = [asyncio.create_task(self._worker(), name=f"sender-{i}") for i in range(self._workers_count)]
@@ -63,19 +69,32 @@ class MessageSender:
 
     async def _send(self, task: SendTask) -> None:
         try:
-            message: Message = await self._bot.send_message(task.chat_id, task.text)
+            message = await self._bot.send_message(task.chat_id, task.text)
 
             if task.quote_number is not None and self.on_quote_sent is not None:
                 await self.on_quote_sent(task.chat_id, message.message_id, task.quote_number)
+        except (TelegramRetryAfter, TelegramNetworkError, TelegramServerError) as e:
+            if task.attempts >= self._max_send_retries:
+                log.error("Dropping after %d transient retries: chat_id = %s", task.attempts, task.chat_id)
+                return
+
+            delay: Any = getattr(e, "retry_after", 1)
+
+            log.warning("Transient send error, requeue: chat_id = %s delay = %s attempt = %d", task.chat_id, delay,
+                        task.attempts + 1)
+
+            await asyncio.sleep(delay)
+
+            await self._queue.put(replace(task, attempts=task.attempts + 1))
         except TelegramForbiddenError:
             await self._disable_chat(task.chat_id, "bot has no access")
         except TelegramBadRequest as e:
             if self._is_chat_unavailable(e):
                 await self._disable_chat(task.chat_id, str(e))
             else:
-                log.exception("Send failed: chat_id = %s", task.chat_id)
-        except TelegramAPIError:
-            log.exception("Send failed: chat_id = %s", task.chat_id)
+                log.error("Send failed: chat_id = %s, error = %s", task.chat_id, e)
+        except TelegramAPIError as e:
+            log.error("Send failed: chat_id = %s, error = %s", task.chat_id, e)
 
     @staticmethod
     def _is_chat_unavailable(error: TelegramBadRequest) -> bool:
@@ -87,4 +106,7 @@ class MessageSender:
         log.warning("Chat %s is unavailable (%s), disabling autopost", chat_id, reason)
 
         if self.on_chat_unavailable is not None:
-            await self.on_chat_unavailable(chat_id)
+            try:
+                await self.on_chat_unavailable(chat_id)
+            except Exception:
+                log.exception("Failed to disable autopost: chat_id = %s", chat_id)

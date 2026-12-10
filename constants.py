@@ -1,6 +1,11 @@
 from enum import IntEnum
 
 
+class TelegramServiceIds(IntEnum):
+    GROUP_ANONYMOUS_BOT = 1087968824  # anonymous group admin
+    CHANNEL_BOT = 136817688  # sending "on behalf of the channel"
+
+
 class TelegramLimits(IntEnum):
     MAX_MESSAGE_LENGTH = 4096
     MAX_FIRST_NAME_LENGTH = 64

@@ -1,6 +1,6 @@
 from aiogram import Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import CallbackQuery
+from aiogram.types import CallbackQuery, Message
 
 from bot import texts
 from bot.callback_data import QuotesPageCallbackData
@@ -15,8 +15,8 @@ async def _quotes_page_callback(callback: CallbackQuery, callback_data: QuotesPa
                                 service: QuotesService) -> None:
     """Rendering the requested quotes page in the same message"""
 
-    if callback.message is None:
-        await callback.answer()
+    if not isinstance(callback.message, Message):
+        await callback.answer(texts.LIST_OUTDATED, show_alert=True)
         return
 
     chat_id: int = callback.message.chat.id
@@ -37,8 +37,14 @@ async def _quotes_page_callback(callback: CallbackQuery, callback_data: QuotesPa
             texts.format_quotes_list(quotes_numbers, quotes_texts, quotes_authors_names, quotes_dates),
             reply_markup=quotes_list_keyboard(page, total_pages))
     except TelegramBadRequest as e:
+        description: str = str(e).lower()
 
-        if "message is not modified" not in str(e):
+        if "message is not modified" in description:
+            pass
+        elif "message can't be edited" in description or "message to edit not found" in description:
+            await callback.answer(texts.LIST_OUTDATED, show_alert=True)
+            return
+        else:
             raise
 
     await callback.answer()

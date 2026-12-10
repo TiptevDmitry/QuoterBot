@@ -24,7 +24,7 @@ def quote_number_validator(quote_number: int) -> TypeValidationError:
 
 
 def quote_text_validator(quote_text: str) -> TypeValidationError:
-    length: int = len(quote_text)
+    length: int = get_specific_length(quote_text)
 
     if length < 1 or length > int(AppLimits.MAX_QUOTE_TEXT_LENGTH):
         return TypeValidationError.IncorrectLengthQuoteText
@@ -40,7 +40,7 @@ def author_id_validator(author_id: int | None) -> TypeValidationError:
 
 
 def author_name_validator(author_name: str) -> TypeValidationError:
-    length: int = len(author_name)
+    length: int = get_specific_length(author_name)
 
     if length < 1 or length > int(TelegramLimits.MAX_AUTHOR_LENGTH):
         return TypeValidationError.IncorrectLengthAuthorName
@@ -49,7 +49,7 @@ def author_name_validator(author_name: str) -> TypeValidationError:
 
 
 def quote_date_validator(quote_date: str) -> TypeValidationError:
-    length: int = len(quote_date)
+    length: int = get_specific_length(quote_date)
 
     if length < 1 or length > int(AppLimits.MAX_QUOTE_DATE_LENGTH):
         return TypeValidationError.IncorrectLengthQuoteDate
@@ -65,10 +65,7 @@ def created_by_validator(created_by: int | None) -> TypeValidationError:
 
 
 def time_zone_validator(time_zone: str) -> TypeValidationError:
-    if '/' not in time_zone:
-        return TypeValidationError.IncorrectTimeZone
-
-    length: int = len(time_zone)
+    length: int = get_specific_length(time_zone)
 
     if length < 1 or length > int(AppLimits.MAX_TIMEZONE_LENGTH):
         return TypeValidationError.IncorrectLengthTimeZone
@@ -82,6 +79,11 @@ def time_zone_validator(time_zone: str) -> TypeValidationError:
 
 
 def quote_time_validator(quote_time: str) -> TypeValidationError:
-    if not re.fullmatch(r"^([01]\d|2[0-3]):[0-5]\d$", quote_time):
+    if not re.fullmatch(r"([01][0-9]|2[0-3]):[0-5][0-9]", quote_time, re.ASCII):
         return TypeValidationError.IncorrectQuoteTime
+
     return TypeValidationError.Valid
+
+
+def get_specific_length(s: str) -> int:
+    return len(s.encode("utf-16-le")) // 2

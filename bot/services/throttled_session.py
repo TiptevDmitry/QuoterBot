@@ -24,17 +24,16 @@ class ThrottledSession(AiohttpSession):
         if isinstance(method, GetUpdates):
             return await super().make_request(bot, method, timeout)
 
-        for attempt in range(self._max_retries):
+        last: TelegramRetryAfter | None = None
+
+        for attempt in range(max(1, self._max_retries)):
             await self._limiter.acquire()
 
             try:
                 return await super().make_request(bot, method, timeout)
             except TelegramRetryAfter as e:
-                log.warning("Flood control on %s: retry_after = %s (attempt %d)", type(method).__name__, e.retry_after,
-                            attempt + 1)
+                last = e
 
                 await asyncio.sleep(e.retry_after + 1)
 
-        await self._limiter.acquire()
-
-        return await super().make_request(bot, method, timeout)
+        raise last

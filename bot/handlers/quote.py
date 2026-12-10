@@ -2,6 +2,7 @@ import logging
 
 from aiogram import Bot, Router
 from aiogram.enums import ChatMemberStatus, ChatType
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import BaseFilter, Command, CommandObject
 from aiogram.types import Chat, ChatMember, InlineKeyboardMarkup, Message, User
 
@@ -10,7 +11,7 @@ from bot import texts
 from bot.keyboards import quotes_list_keyboard
 from bot.services.autopost_scheduler import AutopostScheduler
 from bot.services.quotes_service import QuotesService
-from constants import TelegramLimits
+from constants import TelegramLimits, TelegramServiceIds
 from exceptions import BotError, TypeValidationError
 from models import Quote, ChatSettings
 
@@ -60,24 +61,50 @@ async def _reply_to_user(message: Message, message_text: str, reply_markup: Inli
             user.username if user is not None else "-", message.message_id, bot_error.name,
             stacklevel=2)
 
-    return await message.answer(message_text, reply_to_message_id=message.message_id, reply_markup=reply_markup)
+    return await message.reply(text=message_text, reply_markup=reply_markup, allow_sending_without_reply=True)
+
+
+_ADMIN_STATUSES = (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR)
 
 
 async def _is_sender_of_command_an_admin(bot: Bot, message: Message) -> bool:
-    if message.chat.type == ChatType.PRIVATE:
+    chat: Chat = message.chat
+
+    if chat.type == ChatType.PRIVATE:
         return True
 
-    if message.sender_chat is not None:
+    sender_chat: Chat | None = message.sender_chat
+
+    if sender_chat is not None:
+        if sender_chat.id == chat.id:
+            return True
+
+        return False
+
+    user: User | None = message.from_user
+
+    if user is None or user.id in (int(TelegramServiceIds.GROUP_ANONYMOUS_BOT), int(TelegramServiceIds.CHANNEL_BOT)):
+        return False
+
+    try:
+        member: ChatMember = await bot.get_chat_member(chat.id, user.id)
+    except TelegramAPIError:
+        log.warning("get_chat_member failed: chat_id = %s, user_id = %s", chat.id, user.id)
+        return False
+
+    return member.status in _ADMIN_STATUSES
+
+
+async def _can_modify_quote(bot: Bot, message: Message, quote: Quote) -> bool:
+    if await _is_sender_of_command_an_admin(bot, message):
         return True
 
     user: User | None = message.from_user
 
-    if user is None:
+    if user is None or quote.author_id is None:
         return False
 
-    member: ChatMember = await bot.get_chat_member(message.chat.id, user.id)
-
-    return member.status in (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR)
+    return user.id == quote.author_id
 
 
 """""""""""""""""""""""""""
@@ -149,7 +176,7 @@ async def _day_time(message: Message, bot: Bot, raw_args: str, service: QuotesSe
         return
 
     time_zone: str = args[0]
-    quote_time: str = args[1]
+    quote_time: str = args[1].strip()
 
     if (error := validators.time_zone_validator(time_zone)) is not TypeValidationError.Valid:
         await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
@@ -185,9 +212,9 @@ async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: Quot
 
     arg: str = raw_args.strip().lower()
 
-    if arg in texts.EnabledText:
+    if arg in texts.ENABLED_TEXTS:
         enabled = True
-    elif arg in texts.DisabledText:
+    elif arg in texts.DISABLED_TEXTS:
         enabled = False
     else:
         await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
@@ -203,7 +230,7 @@ async def _day_autopost(message: Message, bot: Bot, raw_args: str, service: Quot
     else:
         autopost_scheduler.unschedule(chat_id)
 
-    await _reply_to_user(message, texts.AUTOPOST_ENABLED if enabled else texts.DISABLED_ENABLED)
+    await _reply_to_user(message, texts.AUTOPOST_ENABLED if enabled else texts.AUTOPOST_DISABLED)
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дня"))
@@ -219,7 +246,7 @@ async def _day(message: Message, service: QuotesService) -> None:
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("дата"))
-async def _date(message: Message, raw_args: str, service: QuotesService) -> None:
+async def _date(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
     chat_id: int = message.chat.id
     quote_number: int
     new_date: str
@@ -233,7 +260,7 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
         if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
                                                                                  target.message_id)) is not None:
             quote_number = quote_number_by_message
-            new_date = raw_args
+            new_date = raw_args.strip()
         else:
             await _reply_to_user(message, texts.REPLY_IS_NOT_QUOTE)
             return
@@ -243,12 +270,12 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
         if len(args) < 2:
             await _reply_to_user(message, texts.REQUIRED_PARAMETER_MISSING)
             return
-        if not args[0].isdigit():
+        if not args[0].isdecimal() or len(args[0]) > 18:
             await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
             return
 
         quote_number = int(args[0])
-        new_date = args[1]
+        new_date = args[1].strip()
 
     if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
         await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
@@ -256,6 +283,16 @@ async def _date(message: Message, raw_args: str, service: QuotesService) -> None
 
     if (error := validators.quote_date_validator(new_date)) is not TypeValidationError.Valid:
         await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
+        return
+
+    quote: Quote | None = await service.get_quote(chat_id, quote_number)
+
+    if quote is None:
+        await _reply_to_user(message, texts.COMMAND_NOT_EXECUTED + texts.quote_does_not_exist(quote_number))
+        return
+
+    if not await _can_modify_quote(bot, message, quote):
+        await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
         return
 
     if (updated := await service.update_quote_date(chat_id, quote_number, new_date)) is True:
@@ -271,6 +308,7 @@ async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesServ
 
     if message.reply_to_message is not None:
         target = message.reply_to_message
+
         if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
                                                                                  target.message_id)) is not None:
             quote_number = quote_number_by_message
@@ -280,7 +318,7 @@ async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesServ
     elif raw_args.strip():
         target = message
 
-        if not raw_args.isdigit():
+        if not raw_args.isdecimal() or len(raw_args) > 18:
             await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
             return
 
@@ -295,18 +333,15 @@ async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesServ
         await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
         return
 
-    if not await _is_sender_of_command_an_admin(bot, message):
-        quote: Quote | None = await service.get_quote(chat_id, quote_number)
+    quote: Quote | None = await service.get_quote(chat_id, quote_number)
 
-        if quote is None:
-            await _reply_to_user(message, texts.COMMAND_NOT_EXECUTED + texts.quote_does_not_exist(quote_number))
-            return
+    if quote is None:
+        await _reply_to_user(message, texts.COMMAND_NOT_EXECUTED + texts.quote_does_not_exist(quote_number))
+        return
 
-        user: User | None = message.from_user
-
-        if (user is None) or (quote.author_id is None) or (user.id != quote.author_id):
-            await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
-            return
+    if not await _can_modify_quote(bot, message, quote):
+        await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
+        return
 
     if (deleted := await service.delete_quote(chat_id, quote_number)) is True:
         await _reply_to_user(message, texts.quote_delete(quote_number))

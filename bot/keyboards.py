@@ -22,7 +22,7 @@ def quotes_list_keyboard(page: int, total_pages: int) -> InlineKeyboardMarkup:
     buttons.append(
         InlineKeyboardButton(
             text=texts.quotes_list_button_info(page, total_pages),
-            callback_data=QuotesPageCallbackData(page=0, mode="refresh").pack(),
+            callback_data=QuotesPageCallbackData(page=page, mode="refresh").pack(),
         )
     )
 
