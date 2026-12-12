@@ -26,27 +26,31 @@ def autopost_time_set(time_zone: str, quote_time: str) -> str:
 
 
 def quote_date_set(quote_number: int, new_date: str) -> str:
-    return f"Время цитаты №{quote_number} изменено на \"{new_date}\""
+    return f"Дата цитаты № {quote_number} изменена на \"{new_date}\""
 
 
 def quote_date_not_set(quote_number: int) -> str:
-    return f"Время цитаты №{quote_number} не изменено"
+    return f"Дата цитаты № {quote_number} не изменена"
 
 
 def quote_delete(quote_number: int) -> str:
-    return f"Цитата №{quote_number} удалена"
+    return f"Цитата № {quote_number} удалена"
 
 
 def quote_not_delete(quote_number: int) -> str:
-    return f"Цитата №{quote_number} не удалена"
+    return f"Цитата № {quote_number} не удалена"
 
 
 def quote_saved(quote_number: int) -> str:
-    return f"Цитата сохранена под №{quote_number}"
+    return f"Цитата сохранена под № {quote_number}"
 
 
 def quote_does_not_exist(quote_number: int) -> str:
-    return f"Цитата №{quote_number} не существует"
+    return f"Цитата № {quote_number} не существует"
+
+
+def reply_is_quote(quote_number: int) -> str:
+    return f"Указанное сообщение уже является цитатой № {quote_number}"
 
 
 def quotes_list_button_info(page: int, total: int) -> str:
@@ -58,7 +62,7 @@ def format_quote_day(quote_text: str, quote_author: str, quote_date: str) -> str
 
 
 def format_quote(quote_number: int, quote_text: str, quote_author: str, quote_date: str) -> str:
-    return f"№{quote_number} «{quote_text}»\n— {quote_author}, {quote_date}"
+    return f"№ {quote_number} «{quote_text}»\n— {quote_author}, {quote_date}"
 
 
 def format_quotes_list(quotes_numbers: list[int], quotes_texts: list[str], quotes_authors_names: list[str],

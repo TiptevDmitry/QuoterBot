@@ -23,20 +23,26 @@ router: Router = Router(name="quote")
     Internal methods
 """""""""""""""""""""""""""
 
+_ADMIN_STATUSES: tuple[ChatMemberStatus, ...] = (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR)
+_SERVICE_IDS: tuple[int, ...] = (int(TelegramServiceIds.GROUP_ANONYMOUS_BOT), int(TelegramServiceIds.CHANNEL_BOT))
+
 
 def _resolve_author(message: Message) -> tuple[int | None, str]:
     target: Message = message.reply_to_message or message
+    target_user: User | None = target.from_user
 
-    if target.from_user is not None:
-        name: str = target.from_user.full_name.strip() or target.from_user.username or "Unknown"
+    if target_user is not None and target_user.id not in _SERVICE_IDS:
+        name: str = target_user.full_name.strip() or target_user.username or "Unknown"
 
-        return target.from_user.id, name[: int(TelegramLimits.MAX_AUTHOR_LENGTH)]
+        return target_user.id, name[: int(TelegramLimits.MAX_AUTHOR_LENGTH)]
 
     if target.sender_chat is not None and target.sender_chat.title:
         return None, target.sender_chat.title[: int(TelegramLimits.MAX_AUTHOR_LENGTH)]
 
-    if message.from_user is not None:
-        name: str = message.from_user.full_name.strip() or message.from_user.username or "Unknown"
+    user: User | None = message.from_user
+
+    if user is not None and user.id not in _SERVICE_IDS:
+        name = user.full_name.strip() or user.username or "Unknown"
 
         return None, name[: int(TelegramLimits.MAX_AUTHOR_LENGTH)]
 
@@ -64,9 +70,6 @@ async def _reply_to_user(message: Message, message_text: str, reply_markup: Inli
     return await message.reply(text=message_text, reply_markup=reply_markup, allow_sending_without_reply=True)
 
 
-_ADMIN_STATUSES = (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR)
-
-
 async def _is_sender_of_command_an_admin(bot: Bot, message: Message) -> bool:
     chat: Chat = message.chat
 
@@ -83,7 +86,7 @@ async def _is_sender_of_command_an_admin(bot: Bot, message: Message) -> bool:
 
     user: User | None = message.from_user
 
-    if user is None or user.id in (int(TelegramServiceIds.GROUP_ANONYMOUS_BOT), int(TelegramServiceIds.CHANNEL_BOT)):
+    if user is None or user.id in _SERVICE_IDS:
         return False
 
     try:
@@ -101,7 +104,7 @@ async def _can_modify_quote(bot: Bot, message: Message, quote: Quote) -> bool:
 
     user: User | None = message.from_user
 
-    if user is None or quote.author_id is None:
+    if user is None or user.id in _SERVICE_IDS or quote.author_id is None:
         return False
 
     return user.id == quote.author_id
@@ -240,7 +243,7 @@ async def _day(message: Message, service: QuotesService) -> None:
                                                       texts.format_quote_day(quote.quote_text, quote.author_name,
                                                                              quote.quote_date if quote.quote_date else ""))
 
-        await service.save_quote_message(reply_message.chat.id, reply_message.message_id, quote.quote_number)
+        await service.save_quote_message(message.chat.id, reply_message.message_id, quote.quote_number)
     else:
         await _reply_to_user(message, texts.NO_QUOTES)
 
@@ -257,7 +260,11 @@ async def _date(message: Message, bot: Bot, raw_args: str, service: QuotesServic
     elif message.reply_to_message is not None:
         target: Message = message.reply_to_message
 
-        if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
+        if target.chat.id != chat_id:
+            await _reply_to_user(message, texts.REPLY_IS_NOT_QUOTE)
+            return
+
+        if (quote_number_by_message := await service.get_quote_number_by_message(chat_id,
                                                                                  target.message_id)) is not None:
             quote_number = quote_number_by_message
             new_date = raw_args.strip()
@@ -295,39 +302,43 @@ async def _date(message: Message, bot: Bot, raw_args: str, service: QuotesServic
         await _reply_to_user(message, texts.DOES_NOT_HAVE_SUFFICIENT_RIGHTS)
         return
 
+    reply_message: Message
+
     if (updated := await service.update_quote_date(chat_id, quote_number, new_date)) is True:
-        await _reply_to_user(message, texts.quote_date_set(quote_number, new_date))
+        reply_message = await _reply_to_user(message, texts.quote_date_set(quote_number, new_date))
     else:
-        await _reply_to_user(message, texts.quote_date_not_set(quote_number))
+        reply_message = await _reply_to_user(message, texts.quote_date_not_set(quote_number))
+
+    await service.save_quote_message(chat_id, reply_message.message_id, quote_number)
 
 
 @router.message(Command("цитата", ignore_case=True), Subcommand("удалить"))
 async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
-    target: Message
+    chat_id: int = message.chat.id
     quote_number: int
 
     if message.reply_to_message is not None:
-        target = message.reply_to_message
+        target: Message = message.reply_to_message
 
-        if (quote_number_by_message := await service.get_quote_number_by_message(target.chat.id,
+        if target.chat.id != chat_id:
+            await _reply_to_user(message, texts.REPLY_IS_NOT_QUOTE)
+            return
+
+        if (quote_number_by_message := await service.get_quote_number_by_message(chat_id,
                                                                                  target.message_id)) is not None:
             quote_number = quote_number_by_message
         else:
             await _reply_to_user(message, texts.REPLY_IS_NOT_QUOTE)
             return
-    elif raw_args.strip():
-        target = message
-
-        if not raw_args.isdecimal() or len(raw_args) > 18:
+    elif arg := raw_args.strip():
+        if not arg.isdecimal() or len(arg) > 18:
             await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT)
             return
 
-        quote_number = int(raw_args)
+        quote_number = int(arg)
     else:
         await _reply_to_user(message, texts.REQUIRED_PARAMETER_MISSING)
         return
-
-    chat_id: int = target.chat.id
 
     if (error := validators.quote_number_validator(quote_number)) is not TypeValidationError.Valid:
         await _reply_to_user(message, texts.PARAMETER_HAS_INVALID_FORMAT, bot_error=error)
@@ -351,12 +362,27 @@ async def _delete(message: Message, bot: Bot, raw_args: str, service: QuotesServ
 
 @router.message(Command("цитата", ignore_case=True), Subcommand())
 async def _fallback(message: Message, bot: Bot, raw_args: str, service: QuotesService) -> None:
+    chat_id: int = message.chat.id
     target: Message
     quote_text: str
 
     if message.reply_to_message is not None:
         target = message.reply_to_message
+
+        if target.chat.id != chat_id:
+            await _reply_to_user(message, texts.REPLY_IS_NOT_QUOTE)
+            return
+
+        if (quote_number_by_message := await service.get_quote_number_by_message(chat_id,
+                                                                                 target.message_id)) is not None:
+            m: Message = await _reply_to_user(message, texts.COMMAND_NOT_EXECUTED + texts.reply_is_quote(
+                quote_number_by_message))
+
+            await service.save_quote_message(chat_id, m.message_id, quote_number_by_message)
+            return
+
         quote_text = (target.text or target.caption or "").strip()
+
     elif raw_args.strip():
         target = message
         quote_text = raw_args.strip()
@@ -364,7 +390,6 @@ async def _fallback(message: Message, bot: Bot, raw_args: str, service: QuotesSe
         await _reply_to_user(message, texts.help_text(await _is_sender_of_command_an_admin(bot, message)))
         return
 
-    chat_id: int = message.chat.id
     author_id, author_name = _resolve_author(message)
     quote_date: str = target.date.strftime("%d-%m-%Y %H:%M")
     created_by: int | None = (
@@ -395,4 +420,6 @@ async def _fallback(message: Message, bot: Bot, raw_args: str, service: QuotesSe
 
     await service.save_quote_message(chat_id, target.message_id, quote_number)
 
-    await _reply_to_user(message, texts.quote_saved(quote_number))
+    reply_message: Message = await _reply_to_user(message, texts.quote_saved(quote_number))
+
+    await service.save_quote_message(chat_id, reply_message.message_id, quote_number)
